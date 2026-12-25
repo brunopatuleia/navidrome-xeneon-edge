@@ -2,6 +2,18 @@
 
 A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for the **Corsair XENEON EDGE** (`2560×720`) that streams directly from any **Navidrome / Subsonic** server.
 
+![Navidrome Edge — Now Playing & Live Queue](docs/screenshots/now-playing-queue.jpg)
+
+## Screenshots
+
+| Playlists Browser | Instant Search |
+| :---: | :---: |
+| ![Playlists](docs/screenshots/playlists.jpg) | ![Search](docs/screenshots/search.jpg) |
+
+| Sleep Timer & Volume Fade | Side-by-Side (`L` Size + iCUE Audio Mixer) |
+| :---: | :---: |
+| ![Sleep Timer](docs/screenshots/sleep-timer.jpg) | ![Split Layout](docs/screenshots/split-layout.jpg) |
+
 ## Features
 - **Direct Navidrome Audio Streaming**: Plays audio directly inside the widget via the Subsonic API (`stream.view`)—completely independent of browser tabs or Windows Media Control conflicts.
 - **Now Playing & Real Seek Bar**: High-res cover art, codec/bitrate badge, live elapsed/remaining seek bar, volume slider & mute toggle, shuffle/repeat, and automatic Navidrome scrobbling (`scrobble.view`).
