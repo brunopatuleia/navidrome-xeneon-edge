@@ -52,10 +52,12 @@
     sleepEndsAt: 0,
     sleepFading: false,
     sleepPreFadeVol: null,
-    // Lyrics & Visualizer
-    xlMode: "lyrics", // 'lyrics' | 'visualizer'
+    // Lyrics, Related & Visualizer
+    xlMode: "lyrics", // 'lyrics' | 'visualizer' | 'related'
     lyricsCache: {}, // songId -> { synced: bool, source: string, lines: [{timeSec, text}] }
     lyricsSongId: null,
+    relatedCache: {}, // songId -> Song[]
+    relatedSongId: null,
     activeLyricIdx: -1,
     lastLyricScrollAt: 0,
     audioCtx: null,
@@ -117,6 +119,7 @@
     lyricsTabView: $("lyrics-tab-view"),
     xlLyricsView: $("xl-lyrics-view"),
     xlVizView: $("xl-viz-view"),
+    xlRelatedView: $("xl-related-view"),
     vizXlCanvas: $("viz-xl-canvas"),
     lyricsSourceBadge: $("lyrics-source-badge"),
     sleepModal: $("sleep-modal"),
@@ -749,6 +752,7 @@
     renderNowPlaying();
     renderProgressBar();
     loadLyricsForSong(song);
+    loadRelatedForSong(song);
     if (state.activeTab === "queue") renderRightView();
     saveQueueToServer();
     savePlaybackSnapshot(true);
@@ -1460,11 +1464,113 @@
     container.appendChild(frag);
   }
 
-  function renderLyricsContainers() {
-    var data = state.lyricsSongId ? state.lyricsCache[state.lyricsSongId] : null;
-    if (els.lyricsSourceBadge) {
+  function updateXlHeaderBadge() {
+    if (!els.lyricsSourceBadge) return;
+    if (state.xlMode === "visualizer") {
+      els.lyricsSourceBadge.textContent = (config.vizPreset || "winamp").toUpperCase();
+    } else if (state.xlMode === "related") {
+      var rels = state.relatedSongId ? state.relatedCache[state.relatedSongId] : null;
+      els.lyricsSourceBadge.textContent = rels ? (rels.length + " Similar") : (state.relatedSongId ? "Loading..." : "Idle");
+    } else {
+      var data = state.lyricsSongId ? state.lyricsCache[state.lyricsSongId] : null;
       els.lyricsSourceBadge.textContent = data ? data.source : (state.lyricsSongId ? "Loading..." : "Idle");
     }
+  }
+
+  function loadRelatedForSong(song) {
+    if (!song || !song.id) {
+      state.relatedSongId = null;
+      renderRelatedList();
+      updateXlHeaderBadge();
+      return;
+    }
+    state.relatedSongId = song.id;
+    if (state.relatedCache[song.id]) {
+      renderRelatedList();
+      updateXlHeaderBadge();
+      return;
+    }
+    renderRelatedList();
+    updateXlHeaderBadge();
+
+    subsonicCall("getSimilarSongs2.view", { id: song.id, count: 25 })
+      .then(function (sr) {
+        var raw = (sr.similarSongs2 && sr.similarSongs2.song) || [];
+        var filtered = raw.filter(function (s) { return s && s.id && s.id !== song.id; });
+        state.relatedCache[song.id] = filtered;
+        if (state.relatedSongId === song.id) {
+          renderRelatedList();
+          updateXlHeaderBadge();
+        }
+      })
+      .catch(function () {
+        state.relatedCache[song.id] = [];
+        if (state.relatedSongId === song.id) {
+          renderRelatedList();
+          updateXlHeaderBadge();
+        }
+      });
+  }
+
+  function renderRelatedList() {
+    if (!els.xlRelatedView) return;
+    els.xlRelatedView.innerHTML = "";
+    if (!state.relatedSongId) {
+      els.xlRelatedView.innerHTML = '<div class="empty-box"><h3>Related Tracks</h3><p>Play a song to discover sonically similar tracks via AudioMuse-AI.</p></div>';
+      return;
+    }
+    var list = state.relatedCache[state.relatedSongId];
+    if (!list) {
+      els.xlRelatedView.innerHTML = '<div class="empty-box"><h3>Finding Similar Tracks...</h3></div>';
+      return;
+    }
+    if (list.length === 0) {
+      els.xlRelatedView.innerHTML = '<div class="empty-box"><h3>No Related Tracks</h3><p>No similar-sounding songs returned for this track.</p></div>';
+      return;
+    }
+
+    var frag = document.createDocumentFragment();
+    list.forEach(function (t) {
+      var row = document.createElement("div");
+      row.className = "rel-row";
+      var artSrc = t.coverArt ? buildSubsonicUrl("getCoverArt.view", { id: t.coverArt, size: 140 }) : "resources/icon.svg";
+      row.innerHTML =
+        '<img class="rel-art" loading="lazy" src="' + artSrc + '" alt="" />' +
+        '<div class="t-info"><div class="rel-title">' + escapeHtml(t.title || "Untitled") + '</div>' +
+        '<div class="rel-sub">' + escapeHtml((t.artist || "") + (t.album ? (" \u2022 " + t.album) : "")) + '</div></div>' +
+        '<div class="rel-dur">' + formatSec(t.duration || 0) + '</div>';
+
+      var addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "rel-add";
+      addBtn.title = "Queue next";
+      addBtn.textContent = "+";
+      addBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var insertAt = Math.max(0, state.currentIndex + 1);
+        state.queue.splice(insertAt, 0, t);
+        els.queueBadge.textContent = String(state.queue.length);
+        if (state.activeTab === "queue") renderRightView();
+        saveQueueToServer();
+        savePlaybackSnapshot(true);
+        showToast("Queued next: " + t.title);
+      });
+      row.appendChild(addBtn);
+
+      row.addEventListener("click", function () {
+        var insertAt = Math.max(0, state.currentIndex + 1);
+        state.queue.splice(insertAt, 0, t);
+        els.queueBadge.textContent = String(state.queue.length);
+        playTrackAt(insertAt, true, 0);
+      });
+      frag.appendChild(row);
+    });
+    els.xlRelatedView.appendChild(frag);
+  }
+
+  function renderLyricsContainers() {
+    var data = state.lyricsSongId ? state.lyricsCache[state.lyricsSongId] : null;
+    updateXlHeaderBadge();
     renderLyricsInto(els.xlLyricsView, data);
     renderLyricsInto(els.lyricsTabView, data);
   }
@@ -2228,13 +2334,15 @@
       b.addEventListener("click", function () { switchTab(b.dataset.tab); });
     });
 
-    // XL 3rd-panel Lyrics / Visualizer toggle
+    // XL 3rd-panel Lyrics / Visualizer / Related toggle
     xlModeBtns.forEach(function (b) {
       b.addEventListener("click", function () {
         state.xlMode = b.dataset.xlMode || "lyrics";
         xlModeBtns.forEach(function (x) { x.classList.toggle("active", x === b); });
         els.xlLyricsView.hidden = state.xlMode !== "lyrics";
         els.xlVizView.hidden = state.xlMode !== "visualizer";
+        els.xlRelatedView.hidden = state.xlMode !== "related";
+        updateXlHeaderBadge();
       });
     });
 
@@ -2242,6 +2350,7 @@
     vizChipBtns.forEach(function (b) {
       b.addEventListener("click", function () {
         setVizPreset(b.dataset.viz, true);
+        updateXlHeaderBadge();
       });
     });
     if (els.vizXlCanvas) {
@@ -2249,6 +2358,7 @@
         var idx = VIZ_ORDER.indexOf(config.vizPreset || "winamp");
         var next = VIZ_ORDER[(idx + 1) % VIZ_ORDER.length];
         setVizPreset(next, true);
+        updateXlHeaderBadge();
         showToast("Visualizer: " + next.toUpperCase());
       });
     }
