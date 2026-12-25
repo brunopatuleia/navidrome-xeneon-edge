@@ -2,8 +2,8 @@
   "author": "brunopatuleia",
   "id": "com.brunopatuleia.navidrome-edge",
   "name": "Navidrome Edge",
-  "description": "Direct Navidrome touchscreen music player for Corsair XENEON EDGE with live drag-to-reorder queue, 1-5 star ratings, playlists, albums, search, real seeking, and sleep timer.",
-  "version": "2.1.0",
+  "description": "Direct Navidrome touchscreen music player for Corsair XENEON EDGE with AudioMuse-AI Radio, 5-song artist cooldown, real-time FFT visualizer, synced lyrics, drag-to-reorder queue, ratings, and sleep timer.",
+  "version": "2.2.0",
   "preview_icon": "resources/icon.svg",
   "min_app_version": "5.45",
   "min_framework_version": "1.4.0",
@@ -30,6 +30,10 @@
       "type": "url",
       "domain": "localhost",
       "port": 4533
+    },
+    {
+      "type": "url",
+      "domain": "lrclib.net"
     },
     {
       "type": "speaker"

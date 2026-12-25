@@ -12,6 +12,7 @@
   <meta name="x-icue-property" content="accentColor" data-label="tr('Accent Color')" data-type="color" data-default="'#38bdf8'" />
   <meta name="x-icue-property" content="bgOpacity" data-label="tr('Background Opacity')" data-type="slider" data-default="94" data-min="50" data-max="100" data-step="1" data-unit-label="'%'" />
   <meta name="x-icue-property" content="minArtistGap" data-label="tr('Min Artist Gap (Songs)')" data-type="slider" data-default="5" data-min="0" data-max="10" data-step="1" data-unit-label="''" />
+  <meta name="x-icue-property" content="showVisualizer" data-label="tr('Show Audio Visualizer')" data-type="switch" data-default="true" />
   <script id="x-icue-groups" type="application/json">
   [
     {
@@ -20,7 +21,7 @@
     },
     {
       "title": "tr('Appearance')",
-      "properties": ["accentColor", "bgOpacity", "minArtistGap"]
+      "properties": ["accentColor", "bgOpacity", "minArtistGap", "showVisualizer"]
     }
   ]
   </script>
@@ -65,6 +66,11 @@
           <button type="button" class="star-btn" data-star="5" disabled="disabled">&#9733;</button>
           <button id="btn-clear-star" type="button" class="clear-star-btn" title="Clear rating" hidden="hidden">0</button>
         </div>
+      </div>
+
+      <!-- REAL-TIME AUDIO SPECTRUM VISUALIZER (LEFT PANEL) -->
+      <div id="viz-mini-wrap" class="viz-mini-wrap">
+        <canvas id="viz-mini-canvas" class="viz-canvas" width="480" height="46"></canvas>
       </div>
 
       <!-- REAL SEEK / ELAPSED TIME BAR -->
@@ -130,6 +136,7 @@
             <span id="playlists-badge" class="badge">0</span>
           </button>
           <button type="button" class="tab-btn" data-tab="search" role="tab">Search</button>
+          <button type="button" class="tab-btn tab-lyrics-compact" data-tab="lyrics" role="tab">Lyrics</button>
         </div>
 
         <div class="bar-right">
@@ -155,6 +162,23 @@
       <div id="track-viewport" class="track-viewport">
         <div id="track-list" class="track-list"></div>
         <div id="card-grid" class="card-grid" hidden="hidden"></div>
+        <div id="lyrics-tab-view" class="lyrics-scroll" hidden="hidden"></div>
+      </div>
+    </section>
+
+    <!-- THIRD PANEL (XL MODE ONLY): SYNCED LYRICS / BIG SPECTRUM VISUALIZER -->
+    <section id="xl-side-panel" class="xl-panel" aria-label="Lyrics and Visualizer">
+      <div class="bar-top">
+        <div class="tab-group">
+          <button type="button" class="tab-btn xl-mode-btn active" data-xl-mode="lyrics">Lyrics</button>
+          <button type="button" class="tab-btn xl-mode-btn" data-xl-mode="visualizer">Visualizer</button>
+        </div>
+        <span id="lyrics-source-badge" class="lyrics-badge">Idle</span>
+      </div>
+
+      <div id="xl-lyrics-view" class="lyrics-scroll"></div>
+      <div id="xl-viz-view" class="xl-viz-view" hidden="hidden">
+        <canvas id="viz-xl-canvas" class="viz-xl-canvas" width="600" height="540"></canvas>
       </div>
     </section>
 

@@ -13,10 +13,12 @@
     bgOpacity: 94,
     volume: 80,
     fadeOnSleep: true,
-    minArtistGap: 5
+    minArtistGap: 5,
+    showVisualizer: true
   };
 
   var audio = new Audio();
+  audio.crossOrigin = "anonymous";
   audio.preload = "auto";
 
   var state = {
@@ -49,7 +51,18 @@
     sleepMode: null, // null | 'countdown' | 'eot'
     sleepEndsAt: 0,
     sleepFading: false,
-    sleepPreFadeVol: null
+    sleepPreFadeVol: null,
+    // Lyrics & Visualizer
+    xlMode: "lyrics", // 'lyrics' | 'visualizer'
+    lyricsCache: {}, // songId -> { synced: bool, source: string, lines: [{timeSec, text}] }
+    lyricsSongId: null,
+    activeLyricIdx: -1,
+    lastLyricScrollAt: 0,
+    audioCtx: null,
+    analyser: null,
+    fftData: null,
+    vizPeaks: [],
+    vizLastFrameAt: 0
   };
 
   function $(id) {
@@ -68,6 +81,8 @@
     songAlbum: $("song-album"),
     btnFav: $("btn-fav"),
     btnClearStar: $("btn-clear-star"),
+    vizMiniWrap: $("viz-mini-wrap"),
+    vizMiniCanvas: $("viz-mini-canvas"),
     timeElapsed: $("time-elapsed"),
     progressSlider: $("progress-slider"),
     progressFill: $("progress-fill"),
@@ -96,6 +111,11 @@
     trackViewport: $("track-viewport"),
     trackList: $("track-list"),
     cardGrid: $("card-grid"),
+    lyricsTabView: $("lyrics-tab-view"),
+    xlLyricsView: $("xl-lyrics-view"),
+    xlVizView: $("xl-viz-view"),
+    vizXlCanvas: $("viz-xl-canvas"),
+    lyricsSourceBadge: $("lyrics-source-badge"),
     sleepModal: $("sleep-modal"),
     sleepBanner: $("sleep-banner"),
     sleepBigTime: $("sleep-big-time"),
@@ -114,6 +134,7 @@
 
   var starBtns = Array.prototype.slice.call(document.querySelectorAll(".stars-strip .star-btn"));
   var tabBtns = Array.prototype.slice.call(document.querySelectorAll(".tab-group .tab-btn"));
+  var xlModeBtns = Array.prototype.slice.call(document.querySelectorAll(".xl-mode-btn"));
 
   // ---------------- PURE-JS MD5 ----------------
   function md5(str) {
@@ -315,6 +336,7 @@
   function applyTheme() {
     document.documentElement.style.setProperty("--accent", config.accentColor || "#38bdf8");
     document.documentElement.style.setProperty("--bg-opacity", (Number(config.bgOpacity) || 94) + "%");
+    if (els.vizMiniWrap) els.vizMiniWrap.hidden = !config.showVisualizer;
   }
 
   function getCurrentSong() {
@@ -687,6 +709,7 @@
 
     renderNowPlaying();
     renderProgressBar();
+    loadLyricsForSong(song);
     if (state.activeTab === "queue") renderRightView();
     saveQueueToServer();
     savePlaybackSnapshot(true);
@@ -803,6 +826,10 @@
 
   audio.addEventListener("play", function () {
     state.isPlaying = true;
+    ensureAudioAnalyser();
+    if (state.audioCtx && state.audioCtx.state === "suspended") {
+      state.audioCtx.resume().catch(function () {});
+    }
     renderTransport();
     savePlaybackSnapshot(true);
   });
@@ -819,6 +846,7 @@
 
   audio.addEventListener("timeupdate", function () {
     if (!state.isScrubbing) renderProgressBar();
+    updateActiveLyricLine();
     savePlaybackSnapshot(false);
     var cur = getCurrentSong();
     if (cur && !state.scrobbledCurrent && audio.duration > 10) {
@@ -828,6 +856,288 @@
       }
     }
   });
+
+  // ---------------- REAL-TIME FFT AUDIO VISUALIZER ----------------
+  function ensureAudioAnalyser() {
+    if (state.analyser) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx();
+      var src = ctx.createMediaElementSource(audio);
+      var analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.78;
+      src.connect(analyser);
+      analyser.connect(ctx.destination);
+      state.audioCtx = ctx;
+      state.analyser = analyser;
+      state.fftData = new Uint8Array(analyser.frequencyBinCount);
+    } catch (e) {
+      // Fallback safely if audio graph cannot attach
+    }
+  }
+
+  function drawSpectrumOnCanvas(canvas, barsCount, showPeaks) {
+    if (!canvas || canvas.offsetParent === null) return;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    var w = canvas.width;
+    var h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    var accent = config.accentColor || "#38bdf8";
+    var gap = Math.max(2, Math.floor(w / (barsCount * 4.5)));
+    var barW = Math.max(2, (w - gap * (barsCount - 1)) / barsCount);
+
+    var hasFft = Boolean(state.analyser && state.fftData && state.isPlaying);
+    if (hasFft) {
+      state.analyser.getByteFrequencyData(state.fftData);
+    }
+
+    if (state.vizPeaks.length !== barsCount) {
+      state.vizPeaks = new Array(barsCount).fill(0);
+    }
+
+    var grad = ctx.createLinearGradient(0, h, 0, 0);
+    grad.addColorStop(0, accent);
+    grad.addColorStop(0.75, "#34d399");
+    grad.addColorStop(1, "#fbbf24");
+
+    for (var i = 0; i < barsCount; i++) {
+      var level = 0.04;
+      if (hasFft) {
+        // Focus on musical frequency range (bins 1..78 of 128)
+        var binIdx = Math.min(state.fftData.length - 1, Math.floor(1 + (i / barsCount) * 74));
+        level = Math.max(0.05, state.fftData[binIdx] / 255);
+      } else {
+        level = Math.max(0.04, state.vizPeaks[i] * 0.85);
+      }
+
+      if (level > state.vizPeaks[i]) state.vizPeaks[i] = level;
+      else state.vizPeaks[i] = Math.max(0.04, state.vizPeaks[i] - 0.018);
+
+      var barH = Math.max(3, Math.round(level * (h - 6)));
+      var x = Math.round(i * (barW + gap));
+      var y = h - barH;
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, Math.max(2, Math.floor(barW)), barH);
+
+      if (showPeaks) {
+        var peakY = Math.max(2, h - Math.round(state.vizPeaks[i] * (h - 6)) - 4);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(x, peakY, Math.max(2, Math.floor(barW)), 3);
+      }
+    }
+  }
+
+  function vizAnimationLoop(ts) {
+    requestAnimationFrame(vizAnimationLoop);
+    // Throttle to ~30fps to match iCUE LCD refresh and avoid GPU churn
+    if (ts - state.vizLastFrameAt < 32) return;
+    state.vizLastFrameAt = ts;
+
+    if (config.showVisualizer && els.vizMiniCanvas) {
+      drawSpectrumOnCanvas(els.vizMiniCanvas, 42, false);
+    }
+    if (state.xlMode === "visualizer" && els.vizXlCanvas) {
+      drawSpectrumOnCanvas(els.vizXlCanvas, 48, true);
+    }
+  }
+
+  // ---------------- SYNCED LYRICS (NAVIDROME + LRCLIB FALLBACK) ----------------
+  function parseLrcText(lrcStr) {
+    var lines = [];
+    var rawLines = String(lrcStr || "").split(/\r?\n/);
+    var timeRe = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+    for (var i = 0; i < rawLines.length; i++) {
+      var line = rawLines[i];
+      var matches = [];
+      var m;
+      timeRe.lastIndex = 0;
+      while ((m = timeRe.exec(line)) !== null) {
+        var min = Number(m[1]) || 0;
+        var sec = Number(m[2]) || 0;
+        var frac = m[3] ? Number("0." + m[3]) : 0;
+        matches.push(min * 60 + sec + frac);
+      }
+      var text = line.replace(timeRe, "").trim();
+      if (matches.length > 0 && text) {
+        for (var j = 0; j < matches.length; j++) {
+          lines.push({ timeSec: matches[j], text: text });
+        }
+      }
+    }
+    lines.sort(function (a, b) { return a.timeSec - b.timeSec; });
+    return lines;
+  }
+
+  function loadLyricsForSong(song) {
+    if (!song || !song.id) {
+      state.lyricsSongId = null;
+      renderLyricsContainers();
+      return;
+    }
+    state.lyricsSongId = song.id;
+    state.activeLyricIdx = -1;
+
+    if (state.lyricsCache[song.id]) {
+      renderLyricsContainers();
+      updateActiveLyricLine();
+      return;
+    }
+
+    if (els.lyricsSourceBadge) els.lyricsSourceBadge.textContent = "Loading...";
+    renderLyricsContainers();
+
+    subsonicCall("getLyricsBySongId.view", { id: song.id })
+      .then(function (sr) {
+        var list = (sr.lyricsList && sr.lyricsList.structuredLyrics) || [];
+        if (list.length > 0) {
+          // Prefer synced lyrics over plain
+          var best = list.find(function (l) { return l.synced && Array.isArray(l.line) && l.line.length > 0; }) || list[0];
+          if (best && Array.isArray(best.line) && best.line.length > 0) {
+            var parsed = best.line
+              .filter(function (ln) { return ln && ln.value && ln.value.trim(); })
+              .map(function (ln) {
+                return {
+                  timeSec: best.synced ? ((Number(ln.start) || 0) / 1000) : null,
+                  text: ln.value.trim()
+                };
+              });
+            if (parsed.length > 0) {
+              state.lyricsCache[song.id] = {
+                synced: Boolean(best.synced),
+                source: best.synced ? "Navidrome Synced" : "Navidrome Plain",
+                lines: parsed
+              };
+              if (state.lyricsSongId === song.id) {
+                renderLyricsContainers();
+                updateActiveLyricLine();
+              }
+              return;
+            }
+          }
+        }
+        return fetchLrclibFallback(song);
+      })
+      .catch(function () {
+        return fetchLrclibFallback(song);
+      });
+  }
+
+  function fetchLrclibFallback(song) {
+    var qs = "artist_name=" + encodeURIComponent(song.artist || "") +
+      "&track_name=" + encodeURIComponent(song.title || "");
+    if (song.album) qs += "&album_name=" + encodeURIComponent(song.album);
+    if (song.duration) qs += "&duration=" + encodeURIComponent(Math.round(song.duration));
+
+    return fetch("https://lrclib.net/api/get?" + qs)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (data && data.syncedLyrics) {
+          var parsed = parseLrcText(data.syncedLyrics);
+          if (parsed.length > 0) {
+            state.lyricsCache[song.id] = { synced: true, source: "LRCLIB Synced", lines: parsed };
+            if (state.lyricsSongId === song.id) {
+              renderLyricsContainers();
+              updateActiveLyricLine();
+            }
+            return;
+          }
+        }
+        if (data && data.plainLyrics) {
+          var plain = data.plainLyrics.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean)
+            .map(function (l) { return { timeSec: null, text: l }; });
+          if (plain.length > 0) {
+            state.lyricsCache[song.id] = { synced: false, source: "LRCLIB Plain", lines: plain };
+            if (state.lyricsSongId === song.id) renderLyricsContainers();
+            return;
+          }
+        }
+        state.lyricsCache[song.id] = { synced: false, source: "No Lyrics", lines: [] };
+        if (state.lyricsSongId === song.id) renderLyricsContainers();
+      })
+      .catch(function () {
+        state.lyricsCache[song.id] = { synced: false, source: "No Lyrics", lines: [] };
+        if (state.lyricsSongId === song.id) renderLyricsContainers();
+      });
+  }
+
+  function renderLyricsInto(container, data) {
+    if (!container) return;
+    container.innerHTML = "";
+    if (!state.lyricsSongId) {
+      container.innerHTML = '<div class="empty-box"><h3>Lyrics</h3><p>Play a track to display synced lyrics.</p></div>';
+      return;
+    }
+    if (!data) {
+      container.innerHTML = '<div class="empty-box"><h3>Searching Lyrics...</h3></div>';
+      return;
+    }
+    if (!data.lines || data.lines.length === 0) {
+      container.innerHTML = '<div class="empty-box"><h3>No Lyrics Found</h3><p>Instrumental track or no lyrics available in Navidrome / LRCLIB.</p></div>';
+      return;
+    }
+    var frag = document.createDocumentFragment();
+    data.lines.forEach(function (ln, idx) {
+      var div = document.createElement("div");
+      div.className = "lyric-line" + (data.synced ? "" : " plain");
+      div.dataset.lyricIdx = String(idx);
+      div.textContent = ln.text;
+      if (data.synced && ln.timeSec !== null) {
+        div.addEventListener("click", function () {
+          audio.currentTime = ln.timeSec;
+          renderProgressBar();
+          updateActiveLyricLine(true);
+        });
+      }
+      frag.appendChild(div);
+    });
+    container.appendChild(frag);
+  }
+
+  function renderLyricsContainers() {
+    var data = state.lyricsSongId ? state.lyricsCache[state.lyricsSongId] : null;
+    if (els.lyricsSourceBadge) {
+      els.lyricsSourceBadge.textContent = data ? data.source : (state.lyricsSongId ? "Loading..." : "Idle");
+    }
+    renderLyricsInto(els.xlLyricsView, data);
+    renderLyricsInto(els.lyricsTabView, data);
+  }
+
+  function updateActiveLyricLine(forceScroll) {
+    if (!state.lyricsSongId) return;
+    var data = state.lyricsCache[state.lyricsSongId];
+    if (!data || !data.synced || !data.lines || data.lines.length === 0) return;
+
+    var t = (audio.currentTime || 0) + 0.15;
+    var idx = -1;
+    for (var i = 0; i < data.lines.length; i++) {
+      if (data.lines[i].timeSec <= t) idx = i;
+      else break;
+    }
+    if (idx === state.activeLyricIdx && !forceScroll) return;
+    state.activeLyricIdx = idx;
+
+    [els.xlLyricsView, els.lyricsTabView].forEach(function (container) {
+      if (!container) return;
+      var nodes = container.querySelectorAll(".lyric-line");
+      var activeNode = null;
+      for (var j = 0; j < nodes.length; j++) {
+        nodes[j].classList.toggle("active", j === idx);
+        nodes[j].classList.toggle("past", idx >= 0 && j < idx);
+        if (j === idx) activeNode = nodes[j];
+      }
+      if (activeNode && container.offsetParent !== null) {
+        if (forceScroll || (Date.now() - state.lastLyricScrollAt > 5000)) {
+          activeNode.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+    });
+  }
 
   // Persist exact playback position right before iCUE unloads widget on Desktop mode switch
   window.addEventListener("beforeunload", function () { savePlaybackSnapshot(true); });
@@ -1017,15 +1327,24 @@
     if (state.activeTab === "queue") {
       els.trackList.hidden = false;
       els.cardGrid.hidden = true;
+      els.lyricsTabView.hidden = true;
       renderQueueRows();
     } else if (state.activeTab === "playlists") {
       els.trackList.hidden = true;
       els.cardGrid.hidden = false;
+      els.lyricsTabView.hidden = true;
       renderPlaylistsGrid();
     } else if (state.activeTab === "search") {
       els.trackList.hidden = false;
       els.cardGrid.hidden = true;
+      els.lyricsTabView.hidden = true;
       renderSearchResults();
+    } else if (state.activeTab === "lyrics") {
+      els.trackList.hidden = true;
+      els.cardGrid.hidden = true;
+      els.lyricsTabView.hidden = false;
+      renderLyricsContainers();
+      updateActiveLyricLine(true);
     }
   }
 
@@ -1544,6 +1863,24 @@
       b.addEventListener("click", function () { switchTab(b.dataset.tab); });
     });
 
+    // XL 3rd-panel Lyrics / Visualizer toggle
+    xlModeBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.xlMode = b.dataset.xlMode || "lyrics";
+        xlModeBtns.forEach(function (x) { x.classList.toggle("active", x === b); });
+        els.xlLyricsView.hidden = state.xlMode !== "lyrics";
+        els.xlVizView.hidden = state.xlMode !== "visualizer";
+      });
+    });
+
+    [els.xlLyricsView, els.lyricsTabView].forEach(function (c) {
+      if (c) {
+        c.addEventListener("scroll", function () {
+          state.lastLyricScrollAt = Date.now();
+        }, { passive: true });
+      }
+    });
+
     // Search Artists + Albums + Tracks
     var searchTimer = null;
     els.searchInput.addEventListener("input", function () {
@@ -1641,6 +1978,7 @@
     try { if (typeof accentColor !== "undefined") merged.accentColor = accentColor; } catch (e) {}
     try { if (typeof bgOpacity !== "undefined") merged.bgOpacity = bgOpacity; } catch (e) {}
     try { if (typeof minArtistGap !== "undefined") merged.minArtistGap = minArtistGap; } catch (e) {}
+    try { if (typeof showVisualizer !== "undefined") merged.showVisualizer = showVisualizer; } catch (e) {}
     if (payloadSettings && typeof payloadSettings === "object") Object.assign(merged, payloadSettings);
 
     var changedCreds = false;
@@ -1659,6 +1997,7 @@
     if (typeof merged.accentColor === "string" && merged.accentColor) config.accentColor = merged.accentColor;
     if (typeof merged.bgOpacity === "number" && isFinite(merged.bgOpacity)) config.bgOpacity = merged.bgOpacity;
     if (typeof merged.minArtistGap === "number" && isFinite(merged.minArtistGap)) config.minArtistGap = merged.minArtistGap;
+    if (typeof merged.showVisualizer === "boolean") config.showVisualizer = merged.showVisualizer;
 
     saveLocal();
     applyTheme();
@@ -1677,6 +2016,7 @@
 
   applyIcueProps(typeof iCUE_settings !== "undefined" ? iCUE_settings : null, false);
   connectNavidrome();
+  requestAnimationFrame(vizAnimationLoop);
 
   setInterval(function () {
     if (state.sleepMode === "countdown") updateSleepUi();
