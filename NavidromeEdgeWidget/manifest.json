@@ -3,7 +3,7 @@
   "id": "com.brunopatuleia.navidrome-edge",
   "name": "Navidrome Edge",
   "description": "Direct Navidrome touchscreen music player for Corsair XENEON EDGE with AudioMuse-AI Radio, 5-song artist cooldown, real-time FFT visualizer, synced lyrics, drag-to-reorder queue, ratings, and sleep timer.",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "preview_icon": "resources/icon.svg",
   "min_app_version": "5.45",
   "min_framework_version": "1.4.0",
