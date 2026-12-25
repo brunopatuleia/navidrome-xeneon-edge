@@ -1250,10 +1250,11 @@ input {
 }
 
 .lyrics-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 18px 16px 36px;
+  padding: 14px 16px 55%;
   display: flex;
   flex-direction: column;
   gap: 10px;

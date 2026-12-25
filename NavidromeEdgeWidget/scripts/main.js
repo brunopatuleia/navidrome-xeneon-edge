@@ -1494,7 +1494,11 @@
       }
       if (activeNode && container.offsetParent !== null) {
         if (forceScroll || (Date.now() - state.lastLyricScrollAt > 5000)) {
-          activeNode.scrollIntoView({ behavior: "smooth", block: "center" });
+          // Keep 3 past lines above the active line, then upcoming future lines below
+          var anchorIdx = Math.max(0, idx - 3);
+          var anchorNode = nodes[anchorIdx] || activeNode;
+          var targetTop = Math.max(0, anchorNode.offsetTop - 12);
+          container.scrollTo({ top: targetTop, behavior: "smooth" });
         }
       }
     });
