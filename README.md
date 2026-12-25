@@ -14,9 +14,9 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for th
 | :---: | :---: |
 | ![Search](docs/screenshots/search.jpg) | ![Sleep Timer](docs/screenshots/sleep-timer.jpg) |
 
-| Side-by-Side (`L` Size + iCUE Audio Mixer) |
-| :---: |
-| ![Split Layout](docs/screenshots/split-layout.jpg) |
+| Winamp-Style Visualizer (`Winamp Osc`) | Side-by-Side (`L` Size + iCUE Audio Mixer) |
+| :---: | :---: |
+| ![Winamp Visualizer](docs/screenshots/xl-winamp-visualizer.jpg) | ![Split Layout](docs/screenshots/split-layout.jpg) |
 
 ## Features
 - **10 Winamp / MilkDrop-Style Switchable Visualizers**: Real-time 30fps Web Audio API presets in the `XL` Visualizer panel—**Winamp** (authentic 20-band `viscolor.txt` LED analyzer with CRT dot grid & gravity-falling peak caps), **Winamp Osc** (green phosphor CRT oscilloscope), **Fire**, **Bars**, **Mirror**, **Wave**, **Radial**, **MilkDrop** (kaleidoscopic nebula trail), **Matrix**, and **Starfield**. Tap any preset chip or tap the canvas to cycle.
