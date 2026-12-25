@@ -63,8 +63,11 @@
     fftData: null,
     timeData: null,
     vizPeaks: [],
+    vizPeakVel: [],
     vizPhase: 0,
-    vizLastFrameAt: 0
+    vizLastFrameAt: 0,
+    matrixDrops: [],
+    stars: []
   };
 
   function $(id) {
@@ -136,7 +139,14 @@
   var tabBtns = Array.prototype.slice.call(document.querySelectorAll(".tab-group .tab-btn"));
   var xlModeBtns = Array.prototype.slice.call(document.querySelectorAll(".xl-mode-btn"));
   var vizChipBtns = Array.prototype.slice.call(document.querySelectorAll(".viz-chip"));
-  var VIZ_ORDER = ["winamp", "bars", "wave", "radial", "mirror", "plasma"];
+  var VIZ_ORDER = ["winamp", "winamp-osc", "fire", "bars", "mirror", "wave", "radial", "milkdrop", "matrix", "starfield"];
+  // Authentic Winamp 2.x viscolor.txt 16-step palette (bottom green -> yellow -> orange -> top red)
+  var WINAMP_PALETTE = [
+    "#18ce29", "#24db24", "#39e61e", "#52ef18",
+    "#6ff512", "#90f90d", "#b4fa08", "#d8f505",
+    "#f2e202", "#ffc500", "#ffa400", "#ff8200",
+    "#ff5f00", "#f73b00", "#e61d00", "#cc0000"
+  ];
 
   // ---------------- PURE-JS MD5 ----------------
   function md5(str) {
@@ -918,22 +928,53 @@
   function getSpectrumLevels(count) {
     var hasFft = Boolean(state.analyser && state.fftData && state.isPlaying);
     if (hasFft) state.analyser.getByteFrequencyData(state.fftData);
-    if (state.vizPeaks.length !== count) state.vizPeaks = new Array(count).fill(0);
+    if (state.vizPeaks.length !== count) {
+      state.vizPeaks = new Array(count).fill(0);
+      state.vizPeakVel = new Array(count).fill(0);
+    }
 
     var levels = new Array(count);
+    var maxBin = state.fftData ? (state.fftData.length - 1) : 127;
     for (var i = 0; i < count; i++) {
-      var lv = 0.03;
+      var lv = 0.02;
       if (hasFft) {
-        var bin = Math.min(state.fftData.length - 1, Math.floor(1 + (i / count) * 76));
-        lv = Math.max(0.03, state.fftData[bin] / 255);
+        // Logarithmic frequency mapping so bass, mids, and treble fill all bands like Winamp
+        var t0 = Math.pow(i / count, 1.55);
+        var t1 = Math.pow((i + 1) / count, 1.55);
+        var b0 = Math.max(1, Math.min(maxBin, Math.floor(1 + t0 * (maxBin * 0.78))));
+        var b1 = Math.max(b0, Math.min(maxBin, Math.floor(1 + t1 * (maxBin * 0.78))));
+        var sum = 0;
+        for (var b = b0; b <= b1; b++) sum += state.fftData[b];
+        var avg = sum / ((b1 - b0 + 1) * 255);
+        // Gentle high-frequency lift (classic Winamp brightness curve)
+        var boost = 1 + (i / count) * 0.35;
+        lv = Math.min(1, Math.max(0.02, avg * boost));
       } else {
-        lv = Math.max(0.03, state.vizPeaks[i] * 0.86);
+        lv = Math.max(0.02, state.vizPeaks[i] * 0.85);
       }
-      if (lv > state.vizPeaks[i]) state.vizPeaks[i] = lv;
-      else state.vizPeaks[i] = Math.max(0.03, state.vizPeaks[i] - 0.016);
+
+      // Authentic Winamp gravity physics for falling peak caps
+      if (lv >= state.vizPeaks[i]) {
+        state.vizPeaks[i] = lv;
+        state.vizPeakVel[i] = -0.004; // brief hang at top
+      } else {
+        state.vizPeakVel[i] += 0.0022;
+        state.vizPeaks[i] = Math.max(lv, state.vizPeaks[i] - Math.max(0, state.vizPeakVel[i]));
+      }
       levels[i] = lv;
     }
     return levels;
+  }
+
+  function drawWinampGrid(ctx, w, h) {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(28, 42, 34, 0.55)";
+    for (var y = 4; y < h; y += 8) {
+      for (var x = 4; x < w; x += 8) {
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
   }
 
   function drawVisualizerFrame(canvas) {
@@ -946,9 +987,14 @@
     var preset = config.vizPreset || "winamp";
     var accent = config.accentColor || "#38bdf8";
 
-    if (preset === "plasma") {
-      // MilkDrop-style soft nebula trail
-      ctx.fillStyle = "rgba(6, 9, 16, 0.22)";
+    if (preset === "milkdrop") {
+      ctx.fillStyle = "rgba(5, 8, 15, 0.16)";
+      ctx.fillRect(0, 0, w, h);
+    } else if (preset === "matrix") {
+      ctx.fillStyle = "rgba(0, 6, 4, 0.24)";
+      ctx.fillRect(0, 0, w, h);
+    } else if (preset === "starfield") {
+      ctx.fillStyle = "rgba(4, 6, 12, 0.32)";
       ctx.fillRect(0, 0, w, h);
     } else {
       ctx.clearRect(0, 0, w, h);
@@ -957,37 +1003,90 @@
     state.vizPhase += state.isPlaying ? 0.065 : 0.012;
 
     if (preset === "winamp") {
-      // Classic Winamp 2.x segmented LED bricks (green -> yellow -> orange -> red) + falling white peak brick
-      var cols = 28;
-      var rows = 24;
+      // Authentic Winamp 2.x 20-band LED analyzer with CRT dot grid, viscolor.txt palette & silver peak caps
+      drawWinampGrid(ctx, w, h);
+      var cols = 20;
+      var segs = 32;
       var levels = getSpectrumLevels(cols);
-      var gapX = 4;
-      var gapY = 3;
-      var cellW = Math.floor((w - 16 - gapX * (cols - 1)) / cols);
-      var cellH = Math.floor((h - 16 - gapY * (rows - 1)) / rows);
-      var startX = Math.floor((w - (cols * cellW + (cols - 1) * gapX)) / 2);
+      var padX = 14;
+      var padY = 14;
+      var gapX = 5;
+      var gapY = 2;
+      var colW = Math.floor((w - padX * 2 - gapX * (cols - 1)) / cols);
+      var segH = Math.max(4, Math.floor((h - padY * 2 - gapY * (segs - 1)) / segs));
+      var startX = Math.floor((w - (cols * colW + (cols - 1) * gapX)) / 2);
 
       for (var c = 0; c < cols; c++) {
-        var litRows = Math.round(levels[c] * rows);
-        var peakRow = Math.min(rows - 1, Math.round(state.vizPeaks[c] * rows));
-        var x = startX + c * (cellW + gapX);
-        for (var r = 0; r < litRows; r++) {
-          var ratio = r / rows;
-          ctx.fillStyle = ratio > 0.82 ? "#ef4444" : (ratio > 0.62 ? "#f97316" : (ratio > 0.38 ? "#eab308" : "#22c55e"));
-          var y = h - 8 - (r + 1) * cellH - r * gapY;
-          ctx.fillRect(x, y, cellW, cellH);
+        var lit = Math.round(levels[c] * segs);
+        var peakSeg = Math.min(segs - 1, Math.round(state.vizPeaks[c] * segs));
+        var x = startX + c * (colW + gapX);
+        for (var r = 0; r < lit; r++) {
+          var palIdx = Math.min(WINAMP_PALETTE.length - 1, Math.floor((r / segs) * WINAMP_PALETTE.length));
+          ctx.fillStyle = WINAMP_PALETTE[palIdx];
+          var y = h - padY - (r + 1) * segH - r * gapY;
+          ctx.fillRect(x, y, colW, segH);
         }
-        if (peakRow > 0) {
-          var py = h - 8 - (peakRow + 1) * cellH - peakRow * gapY;
-          ctx.fillStyle = "#f8fafc";
-          ctx.fillRect(x, py, cellW, Math.max(3, Math.floor(cellH * 0.65)));
+        if (peakSeg > 0) {
+          var py = h - padY - (peakSeg + 1) * segH - peakSeg * gapY;
+          ctx.fillStyle = "#d8dee6";
+          ctx.fillRect(x, py, colW, Math.max(3, Math.floor(segH * 0.75)));
         }
       }
       return;
     }
 
+    if (preset === "winamp-osc") {
+      // Authentic Winamp 2.x emerald phosphor oscilloscope on black CRT grid
+      drawWinampGrid(ctx, w, h);
+      var hasT = Boolean(state.analyser && state.timeData && state.isPlaying);
+      if (hasT) state.analyser.getByteTimeDomainData(state.timeData);
+      ctx.strokeStyle = "#26f745";
+      ctx.shadowColor = "#18d434";
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      var nT = hasT ? state.timeData.length : 128;
+      for (var iT = 0; iT < nT; iT++) {
+        var amp = hasT ? ((state.timeData[iT] - 128) / 128) : (Math.sin(iT * 0.16 + state.vizPhase) * 0.03);
+        var ox = (iT / (nT - 1)) * w;
+        var oy = h / 2 + amp * (h * 0.44);
+        if (iT === 0) ctx.moveTo(ox, oy);
+        else ctx.lineTo(ox, oy);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      return;
+    }
+
+    if (preset === "fire") {
+      // Winamp Fire / Flame Spectrum
+      ctx.fillStyle = "#080406";
+      ctx.fillRect(0, 0, w, h);
+      var fCols = 32;
+      var fLv = getSpectrumLevels(fCols);
+      var fGap = 3;
+      var fw = Math.max(4, (w - 16 - fGap * (fCols - 1)) / fCols);
+      for (var f = 0; f < fCols; f++) {
+        var fh = Math.max(6, Math.round(fLv[f] * (h - 22)));
+        var fx = 8 + Math.round(f * (fw + fGap));
+        var fg = ctx.createLinearGradient(0, h - 8, 0, h - 8 - fh);
+        fg.addColorStop(0, "#7f1d1d");
+        fg.addColorStop(0.35, "#ef4444");
+        fg.addColorStop(0.7, "#f97316");
+        fg.addColorStop(0.92, "#fde047");
+        fg.addColorStop(1, "#ffffff");
+        ctx.fillStyle = fg;
+        ctx.fillRect(fx, h - 8 - fh, Math.floor(fw), fh);
+        // Flickering flame tip spark
+        var sparkY = h - 12 - Math.round(state.vizPeaks[f] * (h - 22));
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(fx + 1, Math.max(4, sparkY), Math.max(2, Math.floor(fw) - 2), 4);
+      }
+      return;
+    }
+
     if (preset === "bars") {
-      var bars = 44;
+      var bars = 40;
       var lvBars = getSpectrumLevels(bars);
       var gap = 4;
       var bw = Math.max(3, (w - 16 - gap * (bars - 1)) / bars);
@@ -1008,7 +1107,7 @@
     }
 
     if (preset === "mirror") {
-      var mBars = 40;
+      var mBars = 38;
       var lvM = getSpectrumLevels(mBars);
       var mGap = 4;
       var mbw = Math.max(3, (w - 16 - mGap * (mBars - 1)) / mBars);
@@ -1038,12 +1137,26 @@
       ctx.lineTo(w, h / 2);
       ctx.stroke();
 
+      var len = hasTime ? state.timeData.length : 128;
+      // Secondary shadow ribbon
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#34d399";
+      ctx.beginPath();
+      for (var t2 = 0; t2 < len; t2++) {
+        var n2 = hasTime ? ((state.timeData[t2] - 128) / 128) : (Math.sin(t2 * 0.14 + state.vizPhase) * 0.04);
+        var x2 = (t2 / (len - 1)) * w;
+        var y2 = h / 2 - n2 * (h * 0.34);
+        if (t2 === 0) ctx.moveTo(x2, y2);
+        else ctx.lineTo(x2, y2);
+      }
+      ctx.stroke();
+
+      // Primary neon wave
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = accent;
       ctx.shadowColor = accent;
       ctx.shadowBlur = 14;
       ctx.beginPath();
-      var len = hasTime ? state.timeData.length : 128;
       for (var t = 0; t < len; t++) {
         var norm = hasTime ? ((state.timeData[t] - 128) / 128) : (Math.sin(t * 0.14 + state.vizPhase) * 0.04);
         var wx = (t / (len - 1)) * w;
@@ -1062,7 +1175,7 @@
       var cx = w / 2;
       var cy = h / 2;
       var bass = (lvR[0] + lvR[1] + lvR[2] + lvR[3]) / 4;
-      var baseR = Math.min(w, h) * (0.2 + bass * 0.08);
+      var baseR = Math.min(w, h) * (0.19 + bass * 0.09);
 
       ctx.beginPath();
       ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
@@ -1072,53 +1185,116 @@
 
       for (var s = 0; s < spokes; s++) {
         var ang = (s / spokes) * Math.PI * 2 - Math.PI / 2 + state.vizPhase * 0.25;
-        var mag = lvR[s] * (Math.min(w, h) * 0.24);
-        var x1 = cx + Math.cos(ang) * (baseR + 4);
-        var y1 = cy + Math.sin(ang) * (baseR + 4);
-        var x2 = cx + Math.cos(ang) * (baseR + 8 + mag);
-        var y2 = cy + Math.sin(ang) * (baseR + 8 + mag);
-        ctx.strokeStyle = s % 2 === 0 ? accent : "#34d399";
+        var mag = lvR[s] * (Math.min(w, h) * 0.25);
+        ctx.strokeStyle = s % 3 === 0 ? "#fbbf24" : (s % 2 === 0 ? accent : "#34d399");
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
+        ctx.moveTo(cx + Math.cos(ang) * (baseR + 4), cy + Math.sin(ang) * (baseR + 4));
+        ctx.lineTo(cx + Math.cos(ang) * (baseR + 8 + mag), cy + Math.sin(ang) * (baseR + 8 + mag));
         ctx.stroke();
       }
       return;
     }
 
-    if (preset === "plasma") {
-      var lvP = getSpectrumLevels(32);
+    if (preset === "milkdrop") {
+      var lvP = getSpectrumLevels(36);
       var low = (lvP[0] + lvP[1] + lvP[2] + lvP[3]) / 4;
-      var mid = (lvP[10] + lvP[12] + lvP[14] + lvP[16]) / 4;
-      var hi = (lvP[22] + lvP[25] + lvP[28]) / 3;
+      var mid = (lvP[12] + lvP[14] + lvP[16] + lvP[18]) / 4;
+      var hi = (lvP[26] + lvP[29] + lvP[32]) / 3;
+      var mcx = w / 2;
+      var mcy = h / 2;
 
       var orbs = [
-        { x: w * (0.5 + Math.cos(state.vizPhase * 0.9) * 0.28), y: h * (0.5 + Math.sin(state.vizPhase * 1.1) * 0.26), r: 50 + low * 130, col: accent },
-        { x: w * (0.5 + Math.sin(state.vizPhase * 0.7) * 0.3), y: h * (0.5 + Math.cos(state.vizPhase * 0.8) * 0.28), r: 40 + mid * 110, col: "#34d399" },
-        { x: w * (0.5 + Math.cos(state.vizPhase * 1.3 + 2) * 0.25), y: h * (0.5 + Math.sin(state.vizPhase * 0.6 + 1) * 0.25), r: 30 + hi * 95, col: "#fbbf24" }
+        { x: mcx + Math.cos(state.vizPhase * 0.9) * (w * 0.26), y: mcy + Math.sin(state.vizPhase * 1.1) * (h * 0.25), r: 45 + low * 135, col: accent },
+        { x: mcx + Math.sin(state.vizPhase * 0.7) * (w * 0.28), y: mcy + Math.cos(state.vizPhase * 0.85) * (h * 0.26), r: 35 + mid * 115, col: "#34d399" },
+        { x: mcx + Math.cos(state.vizPhase * 1.3 + 2) * (w * 0.24), y: mcy + Math.sin(state.vizPhase * 0.65 + 1) * (h * 0.24), r: 28 + hi * 95, col: "#fbbf24" }
       ];
       orbs.forEach(function (o) {
         var rg = ctx.createRadialGradient(o.x, o.y, 4, o.x, o.y, o.r);
         rg.addColorStop(0, o.col);
-        rg.addColorStop(1, "rgba(6, 9, 16, 0)");
+        rg.addColorStop(1, "rgba(5, 8, 15, 0)");
         ctx.fillStyle = rg;
         ctx.beginPath();
         ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
         ctx.fill();
       });
 
-      // Audio-reactive ribbon across the plasma
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2.5;
+      // Kaleidoscopic MilkDrop spirograph ring
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      for (var p = 0; p < 32; p++) {
-        var px = (p / 31) * w;
-        var py = h * 0.5 + Math.sin(p * 0.35 + state.vizPhase * 2) * (20 + lvP[p] * (h * 0.32));
-        if (p === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+      for (var k = 0; k <= 72; k++) {
+        var a = (k / 72) * Math.PI * 2;
+        var binV = lvP[k % 36];
+        var rad = Math.min(w, h) * 0.18 + Math.sin(a * 5 + state.vizPhase * 2) * (22 + low * 55) + binV * 70;
+        var kx = mcx + Math.cos(a + state.vizPhase * 0.4) * rad;
+        var ky = mcy + Math.sin(a + state.vizPhase * 0.4) * rad;
+        if (k === 0) ctx.moveTo(kx, ky);
+        else ctx.lineTo(kx, ky);
       }
+      ctx.closePath();
       ctx.stroke();
+      return;
+    }
+
+    if (preset === "matrix") {
+      var mCols = 26;
+      var lvMat = getSpectrumLevels(mCols);
+      if (state.matrixDrops.length !== mCols) {
+        state.matrixDrops = [];
+        for (var md = 0; md < mCols; md++) state.matrixDrops.push(Math.random() * h);
+      }
+      var colStep = w / mCols;
+      var chars = "0123456789ABCDEF*+=#$%@";
+      ctx.font = "bold 17px monospace";
+      for (var mi = 0; mi < mCols; mi++) {
+        var energy = lvMat[mi];
+        var speed = 4 + energy * 24;
+        state.matrixDrops[mi] = (state.matrixDrops[mi] + speed) % (h + 24);
+        var ch = chars.charAt(Math.floor((state.vizPhase * 10 + mi * 7) % chars.length));
+        ctx.fillStyle = energy > 0.65 ? "#ffffff" : (energy > 0.35 ? "#4ade80" : "#15803d");
+        ctx.fillText(ch, Math.floor(mi * colStep + 4), Math.floor(state.matrixDrops[mi]));
+      }
+      return;
+    }
+
+    if (preset === "starfield") {
+      var lvSt = getSpectrumLevels(16);
+      var bassJump = (lvSt[0] + lvSt[1] + lvSt[2]) / 3;
+      if (state.stars.length === 0) {
+        for (var si = 0; si < 90; si++) {
+          state.stars.push({
+            x: (Math.random() - 0.5) * w,
+            y: (Math.random() - 0.5) * h,
+            z: Math.random() * w
+          });
+        }
+      }
+      var speedZ = state.isPlaying ? (6 + bassJump * 36) : 2;
+      var scx = w / 2;
+      var scy = h / 2;
+      for (var sj = 0; sj < state.stars.length; sj++) {
+        var st = state.stars[sj];
+        var prevZ = st.z;
+        st.z -= speedZ;
+        if (st.z <= 2) {
+          st.x = (Math.random() - 0.5) * w;
+          st.y = (Math.random() - 0.5) * h;
+          st.z = w;
+          prevZ = w;
+        }
+        var sx = scx + (st.x / st.z) * (w * 0.45);
+        var sy = scy + (st.y / st.z) * (w * 0.45);
+        var px = scx + (st.x / prevZ) * (w * 0.45);
+        var py = scy + (st.y / prevZ) * (w * 0.45);
+        var size = Math.max(1.2, (1 - st.z / w) * 4.2);
+        ctx.strokeStyle = bassJump > 0.55 ? accent : "#e2e8f0";
+        ctx.lineWidth = size;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+      }
     }
   }
 

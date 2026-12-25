@@ -15,7 +15,7 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for th
 | ![Sleep Timer](docs/screenshots/sleep-timer.jpg) | ![Split Layout](docs/screenshots/split-layout.jpg) |
 
 ## Features
-- **Winamp-Style Switchable Visualizers**: 6 real-time 30fps Web Audio API presets in the `XL` Visualizer panel—**Winamp** (classic LED segmented bricks), **Bars**, **Wave** (neon oscilloscope), **Radial** (360° bass ring), **Mirror**, and **Plasma** (MilkDrop-inspired trail). Tap any preset chip or tap the canvas to cycle.
+- **10 Winamp / MilkDrop-Style Switchable Visualizers**: Real-time 30fps Web Audio API presets in the `XL` Visualizer panel—**Winamp** (authentic 20-band `viscolor.txt` LED analyzer with CRT dot grid & gravity-falling peak caps), **Winamp Osc** (green phosphor CRT oscilloscope), **Fire**, **Bars**, **Mirror**, **Wave**, **Radial**, **MilkDrop** (kaleidoscopic nebula trail), **Matrix**, and **Starfield**. Tap any preset chip or tap the canvas to cycle.
 - **Frame-Accurate Synced Lyrics**: Reads embedded synced/plain lyrics from Navidrome (`getLyricsBySongId.view`) with automatic `lrclib.net` fallback—tap any synced line to seek straight to it. Automatically expands into a dedicated 3rd column at **`XL` (`2560×720`)** or appears as a **`Lyrics`** tab at **`L` / `M`** (leaving room for iCUE's Audio Mixer).
 - **Direct Navidrome Audio Streaming**: Plays audio directly inside the widget via the Subsonic API (`stream.view`)—completely independent of browser tabs or Windows Media Control conflicts.
 - **Exact Playback Resume**: Automatically saves your active queue, track, and exact seek position so switching XENEON EDGE between **iCUE Widgets** and **Desktop** modes resumes right where you left off.
