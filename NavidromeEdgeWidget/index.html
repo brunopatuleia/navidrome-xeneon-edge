@@ -12,6 +12,7 @@
   <meta name="x-icue-property" content="accentColor" data-label="tr('Accent Color')" data-type="color" data-default="'#38bdf8'" />
   <meta name="x-icue-property" content="bgOpacity" data-label="tr('Background Opacity')" data-type="slider" data-default="94" data-min="50" data-max="100" data-step="1" data-unit-label="'%'" />
   <meta name="x-icue-property" content="minArtistGap" data-label="tr('Min Artist Gap (Songs)')" data-type="slider" data-default="5" data-min="0" data-max="10" data-step="1" data-unit-label="''" />
+  <meta name="x-icue-property" content="crossfadeSec" data-label="tr('Crossfade (Seconds)')" data-type="slider" data-default="3" data-min="0" data-max="8" data-step="1" data-unit-label="'s'" />
   <script id="x-icue-groups" type="application/json">
   [
     {
@@ -20,7 +21,7 @@
     },
     {
       "title": "tr('Appearance')",
-      "properties": ["accentColor", "bgOpacity", "minArtistGap"]
+      "properties": ["accentColor", "bgOpacity", "minArtistGap", "crossfadeSec"]
     }
   ]
   </script>
@@ -47,8 +48,8 @@
             <span id="year-chip" class="year-chip" hidden="hidden"></span>
           </div>
           <h1 id="song-title" class="song-title">Select a playlist or album</h1>
-          <div id="song-artist" class="song-artist">Direct Navidrome Player</div>
-          <div id="song-album" class="song-album"></div>
+          <div id="song-artist" class="song-artist clickable-meta" title="Tap to browse this artist">Direct Navidrome Player</div>
+          <div id="song-album" class="song-album clickable-meta" title="Tap to view full album"></div>
         </div>
       </div>
 

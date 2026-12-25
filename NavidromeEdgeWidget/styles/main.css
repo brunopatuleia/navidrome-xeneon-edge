@@ -214,6 +214,48 @@ input {
   text-overflow: ellipsis;
 }
 
+.clickable-meta {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.clickable-meta:hover {
+  border-bottom-color: currentColor;
+}
+
+.clickable-meta:active {
+  opacity: 0.72;
+}
+
+.album-drill-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-hi);
+}
+
+.album-drill-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.album-drill-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* RATING ROW */
 .rating-row {
   display: flex;
