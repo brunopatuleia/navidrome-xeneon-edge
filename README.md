@@ -35,5 +35,12 @@ This generates `navidrome-edge.icuewidget` in the repository root.
 
 ---
 
+## Contributors
+- **[brunopatuleia](https://github.com/brunopatuleia)** — Creator, design direction, and testing on Corsair XENEON EDGE
+- **Antigravity (Google DeepMind / Gemini)** — Architecture, UI/UX, direct Navidrome player, iCUE widget packaging, and release automation
+- **Claude (Anthropic)** — Debugging, headless runtime verification, and sleep timer / sticky tracklist refinements
+
+---
+
 ## License
 MIT License — see [LICENSE](LICENSE).
