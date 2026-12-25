@@ -12,7 +12,6 @@
   <meta name="x-icue-property" content="accentColor" data-label="tr('Accent Color')" data-type="color" data-default="'#38bdf8'" />
   <meta name="x-icue-property" content="bgOpacity" data-label="tr('Background Opacity')" data-type="slider" data-default="94" data-min="50" data-max="100" data-step="1" data-unit-label="'%'" />
   <meta name="x-icue-property" content="minArtistGap" data-label="tr('Min Artist Gap (Songs)')" data-type="slider" data-default="5" data-min="0" data-max="10" data-step="1" data-unit-label="''" />
-  <meta name="x-icue-property" content="showVisualizer" data-label="tr('Show Audio Visualizer')" data-type="switch" data-default="true" />
   <script id="x-icue-groups" type="application/json">
   [
     {
@@ -21,7 +20,7 @@
     },
     {
       "title": "tr('Appearance')",
-      "properties": ["accentColor", "bgOpacity", "minArtistGap", "showVisualizer"]
+      "properties": ["accentColor", "bgOpacity", "minArtistGap"]
     }
   ]
   </script>
@@ -66,11 +65,6 @@
           <button type="button" class="star-btn" data-star="5" disabled="disabled">&#9733;</button>
           <button id="btn-clear-star" type="button" class="clear-star-btn" title="Clear rating" hidden="hidden">0</button>
         </div>
-      </div>
-
-      <!-- REAL-TIME AUDIO SPECTRUM VISUALIZER (LEFT PANEL) -->
-      <div id="viz-mini-wrap" class="viz-mini-wrap">
-        <canvas id="viz-mini-canvas" class="viz-canvas" width="480" height="46"></canvas>
       </div>
 
       <!-- REAL SEEK / ELAPSED TIME BAR -->
@@ -178,7 +172,15 @@
 
       <div id="xl-lyrics-view" class="lyrics-scroll"></div>
       <div id="xl-viz-view" class="xl-viz-view" hidden="hidden">
-        <canvas id="viz-xl-canvas" class="viz-xl-canvas" width="600" height="540"></canvas>
+        <div class="viz-presets-bar">
+          <button type="button" class="viz-chip active" data-viz="winamp">Winamp</button>
+          <button type="button" class="viz-chip" data-viz="bars">Bars</button>
+          <button type="button" class="viz-chip" data-viz="wave">Wave</button>
+          <button type="button" class="viz-chip" data-viz="radial">Radial</button>
+          <button type="button" class="viz-chip" data-viz="mirror">Mirror</button>
+          <button type="button" class="viz-chip" data-viz="plasma">Plasma</button>
+        </div>
+        <canvas id="viz-xl-canvas" class="viz-xl-canvas" width="600" height="500" title="Tap to cycle visualizer"></canvas>
       </div>
     </section>
 
