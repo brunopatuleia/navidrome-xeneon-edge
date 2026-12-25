@@ -38,6 +38,24 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for th
 
 ---
 
+## AudioMuse-AI Sonic Radio & Artist Cooldown
+
+Navidrome Edge uses Navidrome's OpenSubsonic `getSimilarSongs2.view` endpoint to generate instant sonic radio mixes—no extra login, port, or CORS configuration is needed inside the widget.
+
+### How to enable AudioMuse-AI in Navidrome
+1. Run **[AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI)** alongside your Navidrome server and run an audio analysis scan on your music library.
+2. Install the **AudioMuse-AI Navidrome plugin** (`audiomuseai.ndp`) into Navidrome's `plugins/` directory and enable plugins in Navidrome (`ND_PLUGINS_ENABLED=true`).
+3. Once enabled, Navidrome automatically routes `getSimilarSongs2.view` requests through AudioMuse-AI's local sonic embeddings.
+   *(If you don't run AudioMuse-AI, the Radio buttons still work using Navidrome's default similar-songs provider such as Last.fm.)*
+
+### Using Radio & Artist Cooldown in the Widget
+- **Now Playing `Radio`**: Tap **Radio** on the left transport bar to keep the current track playing and build a 30-track sonically matched upcoming queue.
+- **Artist / Album / Track Radio**: Open the **Search** tab, search for any artist, album, or song, and tap **Artist Radio**, **Album Radio**, or the **Radio** icon on any track.
+- **Infinite Radio (`∞ Radio`)**: Activates automatically when you launch a radio mix (tap the `∞ Radio` pill in the top bar to toggle it off). Whenever playback reaches the last 3 tracks, the widget silently appends 15 fresh sonically similar tracks.
+- **5-Song Artist Cooldown (`Min Artist Gap`)**: Set **Min Artist Gap (Songs)** (`0–10`, default `5`) in iCUE's widget settings panel. Radio mixes, Infinite Radio appends, loaded Playlists/Smart Playlists, and Shuffle automatically space tracks so the same artist won't repeat within your chosen gap.
+
+---
+
 ## Building from Source
 Requires Node.js and Corsair's official `icuewidget-cli`:
 
