@@ -160,12 +160,13 @@
       </div>
     </section>
 
-    <!-- THIRD PANEL (XL MODE ONLY): SYNCED LYRICS / BIG SPECTRUM VISUALIZER -->
-    <section id="xl-side-panel" class="xl-panel" aria-label="Lyrics and Visualizer">
+    <!-- THIRD PANEL (XL MODE ONLY): SYNCED LYRICS / VISUALIZER / RELATED -->
+    <section id="xl-side-panel" class="xl-panel" aria-label="Lyrics, Visualizer, and Related">
       <div class="bar-top">
         <div class="tab-group">
           <button type="button" class="tab-btn xl-mode-btn active" data-xl-mode="lyrics">Lyrics</button>
           <button type="button" class="tab-btn xl-mode-btn" data-xl-mode="visualizer">Visualizer</button>
+          <button type="button" class="tab-btn xl-mode-btn" data-xl-mode="related">Related</button>
         </div>
         <span id="lyrics-source-badge" class="lyrics-badge">Idle</span>
       </div>
@@ -186,6 +187,7 @@
         </div>
         <canvas id="viz-xl-canvas" class="viz-xl-canvas" width="600" height="500" title="Tap to cycle visualizer"></canvas>
       </div>
+      <div id="xl-related-view" class="related-scroll" hidden="hidden"></div>
     </section>
 
     <!-- SLEEP TIMER MODAL -->
