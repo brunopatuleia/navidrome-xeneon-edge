@@ -1,8 +1,9 @@
-/* Navidrome Edge v2.0 - Direct Navidrome Audio Player for Corsair XENEON EDGE */
+/* Navidrome Edge v2.1 - Direct Navidrome Player + AudioMuse-AI Radio + Artist Cooldown + Exact Resume */
 (function () {
   "use strict";
 
   var STORAGE_KEY = "navidrome_edge_v2";
+  var PLAYBACK_KEY = "navidrome_edge_playback_v2";
 
   var config = {
     navidromeUrl: "http://localhost:4533",
@@ -11,7 +12,8 @@
     accentColor: "#38bdf8",
     bgOpacity: 94,
     volume: 80,
-    fadeOnSleep: true
+    fadeOnSleep: true,
+    minArtistGap: 5
   };
 
   var audio = new Audio();
@@ -29,11 +31,19 @@
     showRemaining: false,
     isScrubbing: false,
     scrobbledCurrent: false,
+    // Resume across iCUE Widget <-> Desktop mode switches
+    pendingResumeSeekSec: 0,
+    restoredFromSnapshot: false,
+    lastPlaybackSaveAt: 0,
+    // Radio & Artist Cooldown
+    infiniteRadio: false,
+    radioFetching: false,
+    recentArtists: [], // sliding window of normalized artist names
     // Library tabs
-    activeTab: "queue", // 'queue' | 'playlists' | 'albums' | 'search'
-    albumSort: "recent",
+    activeTab: "queue", // 'queue' | 'playlists' | 'search'
     playlists: [],
-    albums: [],
+    searchArtists: [],
+    searchAlbums: [],
     searchSongs: [],
     // Sleep timer
     sleepMode: null, // null | 'countdown' | 'eot'
@@ -70,16 +80,12 @@
     btnNext: $("btn-next"),
     btnRepeat: $("btn-repeat"),
     repOne: $("rep-one"),
+    btnRadio: $("btn-radio"),
     btnSleep: $("btn-sleep"),
     sleepLabel: $("sleep-label"),
-    btnMute: $("btn-mute"),
-    icoVolOn: $("ico-vol-on"),
-    icoVolOff: $("ico-vol-off"),
-    volSlider: $("vol-slider"),
-    volFill: $("vol-fill"),
-    volPct: $("vol-pct"),
     queueBadge: $("queue-badge"),
     playlistsBadge: $("playlists-badge"),
+    btnInfRadio: $("btn-inf-radio"),
     btnNdStatus: $("btn-nd-status"),
     ndDot: $("nd-dot"),
     ndStatusText: $("nd-status-text"),
@@ -211,7 +217,7 @@
     return out;
   }
 
-  // ---------------- HELPERS ----------------
+  // ---------------- STORAGE & EXACT PLAYBACK RESUME ----------------
   function loadLocal() {
     try {
       var raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("navidrome_edge_widget_v1");
@@ -223,12 +229,76 @@
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)); } catch (e) {}
   }
 
+  function trimTrackForStorage(t) {
+    return {
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      albumId: t.albumId,
+      artistId: t.artistId,
+      coverArt: t.coverArt,
+      duration: t.duration,
+      year: t.year,
+      suffix: t.suffix,
+      bitRate: t.bitRate,
+      userRating: t.userRating,
+      starred: t.starred
+    };
+  }
+
+  function savePlaybackSnapshot(force) {
+    var now = Date.now();
+    if (!force && now - state.lastPlaybackSaveAt < 1800) return;
+    state.lastPlaybackSaveAt = now;
+    try {
+      var snap = {
+        queue: state.queue.slice(0, 120).map(trimTrackForStorage),
+        currentIndex: state.currentIndex,
+        positionSec: isFinite(audio.currentTime) ? audio.currentTime : 0,
+        wasPlaying: state.isPlaying,
+        shuffle: state.shuffle,
+        repeat: state.repeat,
+        infiniteRadio: state.infiniteRadio,
+        savedAt: now
+      };
+      localStorage.setItem(PLAYBACK_KEY, JSON.stringify(snap));
+    } catch (e) {}
+  }
+
+  function restorePlaybackSnapshot() {
+    try {
+      var raw = localStorage.getItem(PLAYBACK_KEY);
+      if (!raw) return false;
+      var snap = JSON.parse(raw);
+      if (!snap || !Array.isArray(snap.queue) || snap.queue.length === 0) return false;
+      state.queue = snap.queue;
+      state.currentIndex = Math.max(0, Math.min(snap.queue.length - 1, Number(snap.currentIndex) || 0));
+      state.shuffle = Boolean(snap.shuffle);
+      state.repeat = snap.repeat || "none";
+      state.infiniteRadio = Boolean(snap.infiniteRadio);
+      state.restoredFromSnapshot = true;
+
+      var pos = Math.max(0, Number(snap.positionSec) || 0);
+      // Auto-resume only if snapshot was saved within the last 2 hours
+      var fresh = snap.savedAt && (Date.now() - snap.savedAt) < (2 * 60 * 60 * 1000);
+      var shouldAutoplay = Boolean(snap.wasPlaying && fresh);
+      els.queueBadge.textContent = String(state.queue.length);
+      updateRadioPills();
+      playTrackAt(state.currentIndex, shouldAutoplay, pos);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ---------------- HELPERS & ARTIST COOLDOWN ENGINE ----------------
   var toastTimer = null;
   function showToast(msg) {
     els.toast.textContent = msg;
     els.toast.hidden = false;
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { els.toast.hidden = true; }, 2200);
+    toastTimer = setTimeout(function () { els.toast.hidden = true; }, 2400);
   }
 
   function formatSec(sec) {
@@ -252,6 +322,89 @@
       return state.queue[state.currentIndex];
     }
     return null;
+  }
+
+  function normArtist(song) {
+    var raw = (song && (song.artist || song.albumArtist)) || "";
+    return raw.toLowerCase().replace(/^the\s+/, "").trim();
+  }
+
+  function recordPlayedArtist(song) {
+    var a = normArtist(song);
+    if (!a) return;
+    state.recentArtists.push(a);
+    if (state.recentArtists.length > 15) state.recentArtists.shift();
+  }
+
+  /**
+   * Schedules tracks so no artist repeats within `minGap` songs.
+   * Deduplicates by track ID and excludes `excludeIds`.
+   */
+  function spreadByArtistGap(candidates, minGap, seedRecentArtists, excludeIds, maxCount) {
+    var gap = Math.max(0, Math.min(10, Number(minGap) || 0));
+    var seenIds = {};
+    if (excludeIds) {
+      for (var k in excludeIds) {
+        if (Object.prototype.hasOwnProperty.call(excludeIds, k)) seenIds[k] = true;
+      }
+    }
+
+    var pool = [];
+    for (var i = 0; i < (candidates || []).length; i++) {
+      var c = candidates[i];
+      if (!c || !c.id || seenIds[c.id]) continue;
+      seenIds[c.id] = true;
+      pool.push(c);
+    }
+
+    var windowArtists = (seedRecentArtists || []).slice(-gap);
+    var result = [];
+    var limit = maxCount || pool.length;
+
+    while (pool.length > 0 && result.length < limit) {
+      // Count remaining tracks per artist so high-frequency artists get spaced earliest
+      var counts = {};
+      for (var cIdx = 0; cIdx < pool.length; cIdx++) {
+        var ca = normArtist(pool[cIdx]);
+        if (ca) counts[ca] = (counts[ca] || 0) + 1;
+      }
+
+      var pickedIdx = -1;
+      // Try strict gap first, picking highest-remaining-count eligible artist to prevent end clumping
+      for (var activeGap = gap; activeGap >= 0; activeGap--) {
+        var blocked = activeGap > 0 ? windowArtists.slice(-activeGap) : [];
+        var bestCount = -1;
+        for (var j = 0; j < pool.length; j++) {
+          var art = normArtist(pool[j]);
+          if (!art || blocked.indexOf(art) === -1) {
+            var cnt = art ? (counts[art] || 0) : 0;
+            if (cnt > bestCount) {
+              bestCount = cnt;
+              pickedIdx = j;
+            }
+          }
+        }
+        if (pickedIdx !== -1) break;
+      }
+
+      if (pickedIdx === -1) pickedIdx = 0;
+      var chosen = pool.splice(pickedIdx, 1)[0];
+      result.push(chosen);
+      var chosenArt = normArtist(chosen);
+      if (chosenArt) windowArtists.push(chosenArt);
+    }
+
+    return result;
+  }
+
+  function getTailArtists(count) {
+    var out = [];
+    var start = Math.max(0, state.queue.length - count);
+    for (var i = start; i < state.queue.length; i++) {
+      var a = normArtist(state.queue[i]);
+      if (a) out.push(a);
+    }
+    return out;
   }
 
   // ---------------- SUBSONIC / NAVIDROME API ----------------
@@ -332,7 +485,9 @@
       })
       .catch(function () {});
 
-    if (state.queue.length === 0) {
+    if (state.queue.length === 0 && !state.restoredFromSnapshot) {
+      if (restorePlaybackSnapshot()) return;
+
       subsonicCall("getPlayQueue.view", {})
         .then(function (sr) {
           var pq = sr.playQueue;
@@ -350,7 +505,6 @@
             renderNowPlaying();
             renderRightView();
           } else {
-            // If no saved queue, show Playlists tab so user can tap something right away
             switchTab("playlists");
           }
         })
@@ -362,16 +516,6 @@
     }
   }
 
-  function loadAlbums(sortType) {
-    state.albumSort = sortType || "recent";
-    subsonicCall("getAlbumList2.view", { type: state.albumSort, size: 40 })
-      .then(function (sr) {
-        state.albums = (sr.albumList2 && sr.albumList2.album) || [];
-        if (state.activeTab === "albums") renderRightView();
-      })
-      .catch(function () {});
-  }
-
   function saveQueueToServer() {
     if (!state.ndConnected || state.queue.length === 0) return;
     var ids = state.queue.map(function (t) { return t.id; }).filter(Boolean);
@@ -381,33 +525,162 @@
     subsonicCall("savePlayQueue.view", params).catch(function () {});
   }
 
+  // ---------------- AUDIOMUSE-AI / NAVIDROME RADIO ----------------
+  function updateRadioPills() {
+    els.btnRadio.classList.toggle("active", state.infiniteRadio);
+    if (state.infiniteRadio) {
+      els.btnInfRadio.hidden = false;
+      els.btnInfRadio.classList.remove("off");
+    } else {
+      els.btnInfRadio.hidden = true;
+    }
+  }
+
+  function startTrackRadio(seedSong, keepPlayingCurrent) {
+    if (!seedSong || !seedSong.id) return;
+    showToast("Building AudioMuse Radio from " + seedSong.title + "...");
+    subsonicCall("getSimilarSongs2.view", { id: seedSong.id, count: 75 })
+      .then(function (sr) {
+        var raw = (sr.similarSongs2 && sr.similarSongs2.song) || [];
+        var exclude = {};
+        exclude[seedSong.id] = true;
+        var seedArt = normArtist(seedSong);
+        var mixed = spreadByArtistGap(raw, config.minArtistGap, seedArt ? [seedArt] : [], exclude, 30);
+        state.infiniteRadio = true;
+        updateRadioPills();
+
+        if (keepPlayingCurrent && getCurrentSong() && getCurrentSong().id === seedSong.id) {
+          state.queue = [seedSong].concat(mixed);
+          state.currentIndex = 0;
+          els.queueBadge.textContent = String(state.queue.length);
+          switchTab("queue");
+          renderNowPlaying();
+          saveQueueToServer();
+          savePlaybackSnapshot(true);
+          showToast("Radio ready: " + mixed.length + " tracks (" + config.minArtistGap + "-song artist gap)");
+        } else {
+          loadTracksAndPlay([seedSong].concat(mixed), "Radio: " + seedSong.title, true);
+        }
+      })
+      .catch(function (e) {
+        showToast("Radio failed: " + e.message);
+      });
+  }
+
+  function startArtistRadio(artistObj) {
+    if (!artistObj || !artistObj.id) return;
+    showToast("Building AudioMuse Artist Radio: " + artistObj.name + "...");
+    subsonicCall("getSimilarSongs2.view", { id: artistObj.id, count: 75 })
+      .then(function (sr) {
+        var raw = (sr.similarSongs2 && sr.similarSongs2.song) || [];
+        var mixed = spreadByArtistGap(raw, config.minArtistGap, [], {}, 30);
+        if (mixed.length === 0) {
+          showToast("No similar tracks found for " + artistObj.name);
+          return;
+        }
+        state.infiniteRadio = true;
+        updateRadioPills();
+        loadTracksAndPlay(mixed, "Artist Radio: " + artistObj.name, true);
+      })
+      .catch(function (e) {
+        showToast("Artist Radio failed: " + e.message);
+      });
+  }
+
+  function startAlbumRadio(albumObj) {
+    if (!albumObj || !albumObj.id) return;
+    showToast("Building AudioMuse Album Radio: " + albumObj.name + "...");
+    subsonicCall("getAlbum.view", { id: albumObj.id })
+      .then(function (sr) {
+        var albTracks = (sr.album && sr.album.song) || [];
+        if (albTracks.length === 0) throw new Error("Album has no tracks");
+        // Pick up to 3 representative tracks from the album to blend sonic embeddings
+        var seeds = [albTracks[0]];
+        if (albTracks.length >= 3) seeds.push(albTracks[Math.floor(albTracks.length / 2)]);
+        if (albTracks.length >= 5) seeds.push(albTracks[albTracks.length - 1]);
+
+        return Promise.all(seeds.map(function (s) {
+          return subsonicCall("getSimilarSongs2.view", { id: s.id, count: 35 })
+            .then(function (r) { return (r.similarSongs2 && r.similarSongs2.song) || []; })
+            .catch(function () { return []; });
+        })).then(function (lists) {
+          // Interleave candidates from all seed tracks
+          var merged = [];
+          var maxLen = Math.max.apply(null, lists.map(function (l) { return l.length; }));
+          for (var i = 0; i < maxLen; i++) {
+            for (var j = 0; j < lists.length; j++) {
+              if (lists[j][i]) merged.push(lists[j][i]);
+            }
+          }
+          var lead = albTracks[0];
+          var exclude = {};
+          exclude[lead.id] = true;
+          var mixed = spreadByArtistGap(merged, config.minArtistGap, [normArtist(lead)], exclude, 30);
+          state.infiniteRadio = true;
+          updateRadioPills();
+          loadTracksAndPlay([lead].concat(mixed), "Album Radio: " + albumObj.name, true);
+        });
+      })
+      .catch(function (e) {
+        showToast("Album Radio failed: " + e.message);
+      });
+  }
+
+  function maybeAppendInfiniteRadio() {
+    if (!state.infiniteRadio || state.radioFetching || !state.ndConnected) return;
+    var remaining = state.queue.length - 1 - state.currentIndex;
+    if (remaining > 3 || state.queue.length === 0) return;
+
+    var seed = state.queue[state.queue.length - 1] || getCurrentSong();
+    if (!seed || !seed.id) return;
+
+    state.radioFetching = true;
+    subsonicCall("getSimilarSongs2.view", { id: seed.id, count: 50 })
+      .then(function (sr) {
+        var raw = (sr.similarSongs2 && sr.similarSongs2.song) || [];
+        var existingIds = {};
+        state.queue.forEach(function (t) { existingIds[t.id] = true; });
+        var tailArts = getTailArtists(config.minArtistGap);
+        var fresh = spreadByArtistGap(raw, config.minArtistGap, tailArts, existingIds, 15);
+        if (fresh.length > 0) {
+          state.queue = state.queue.concat(fresh);
+          els.queueBadge.textContent = String(state.queue.length);
+          if (state.activeTab === "queue") renderRightView();
+          saveQueueToServer();
+          savePlaybackSnapshot(true);
+        }
+      })
+      .catch(function () {})
+      .finally(function () {
+        state.radioFetching = false;
+      });
+  }
+
   // ---------------- DIRECT AUDIO PLAYBACK ENGINE ----------------
   function setVolume(volPercent, save) {
     var v = Math.max(0, Math.min(100, Math.round(Number(volPercent) || 0)));
     audio.volume = v / 100;
     config.volume = v;
     if (v > 0 && !state.sleepFading) state.preMuteVol = v;
-    els.volSlider.value = v;
-    els.volFill.style.width = v + "%";
-    els.volPct.textContent = v + "%";
-    els.icoVolOn.style.display = v === 0 ? "none" : "block";
-    els.icoVolOff.style.display = v === 0 ? "block" : "none";
     if (save) saveLocal();
   }
 
-  function playTrackAt(index, autoplay) {
+  function playTrackAt(index, autoplay, startPositionSec) {
     if (index < 0 || index >= state.queue.length) return;
     state.currentIndex = index;
     state.scrobbledCurrent = false;
     var song = state.queue[index];
+    recordPlayedArtist(song);
+
     var streamUrl = buildSubsonicUrl("stream.view", { id: song.id });
+    state.pendingResumeSeekSec = (typeof startPositionSec === "number" && startPositionSec > 0) ? startPositionSec : 0;
 
     audio.src = streamUrl;
-    audio.currentTime = 0;
+    if (state.pendingResumeSeekSec === 0) audio.currentTime = 0;
 
     if (autoplay !== false) {
-      audio.play().catch(function (err) {
-        showToast("Audio playback error: " + (err.message || "check speaker permission"));
+      audio.play().catch(function () {
+        // Autoplay may be blocked until first touch; track stays primed at exact seek position
       });
       subsonicCall("scrobble.view", { id: song.id, submission: "false" }).catch(function () {});
     }
@@ -416,30 +689,36 @@
     renderProgressBar();
     if (state.activeTab === "queue") renderRightView();
     saveQueueToServer();
+    savePlaybackSnapshot(true);
+    maybeAppendInfiniteRadio();
   }
 
-  function loadTracksAndPlay(tracks, label) {
+  function loadTracksAndPlay(tracks, label, isRadio) {
     if (!tracks || tracks.length === 0) {
       showToast("No tracks found");
       return;
     }
+    if (!isRadio) {
+      state.infiniteRadio = false;
+      updateRadioPills();
+    }
     state.queue = tracks.slice();
     els.queueBadge.textContent = String(state.queue.length);
-    var startIdx = state.shuffle ? Math.floor(Math.random() * state.queue.length) : 0;
+    var startIdx = (!isRadio && state.shuffle) ? Math.floor(Math.random() * state.queue.length) : 0;
     switchTab("queue");
-    playTrackAt(startIdx, true);
-    if (label) showToast("Playing: " + label);
+    playTrackAt(startIdx, true, 0);
+    if (label) showToast(label);
   }
 
   function togglePlayPause() {
     var cur = getCurrentSong();
     if (!cur) {
-      if (state.queue.length > 0) playTrackAt(0, true);
-      else showToast("Pick a playlist or album first");
+      if (state.queue.length > 0) playTrackAt(0, true, 0);
+      else showToast("Pick a playlist or search first");
       return;
     }
     if (!audio.src) {
-      playTrackAt(state.currentIndex, true);
+      playTrackAt(state.currentIndex, true, state.pendingResumeSeekSec);
       return;
     }
     if (audio.paused) {
@@ -452,7 +731,6 @@
   function playNext(fromEnded) {
     if (state.queue.length === 0) return;
 
-    // Exact End-of-Track Sleep Timer: pause cleanly instead of advancing!
     if (fromEnded && state.sleepMode === "eot") {
       state.sleepMode = null;
       state.sleepEndsAt = 0;
@@ -470,9 +748,21 @@
 
     var nextIdx;
     if (state.shuffle && state.queue.length > 1) {
-      do {
-        nextIdx = Math.floor(Math.random() * state.queue.length);
-      } while (nextIdx === state.currentIndex);
+      var gap = Math.max(0, Number(config.minArtistGap) || 0);
+      var blocked = gap > 0 ? state.recentArtists.slice(-gap) : [];
+      var candidates = [];
+      for (var i = 0; i < state.queue.length; i++) {
+        if (i === state.currentIndex) continue;
+        var a = normArtist(state.queue[i]);
+        if (!a || blocked.indexOf(a) === -1) candidates.push(i);
+      }
+      if (candidates.length > 0) {
+        nextIdx = candidates[Math.floor(Math.random() * candidates.length)];
+      } else {
+        do {
+          nextIdx = Math.floor(Math.random() * state.queue.length);
+        } while (nextIdx === state.currentIndex);
+      }
     } else {
       nextIdx = state.currentIndex + 1;
       if (nextIdx >= state.queue.length) {
@@ -481,11 +771,12 @@
           audio.pause();
           state.isPlaying = false;
           renderTransport();
+          savePlaybackSnapshot(true);
           return;
         }
       }
     }
-    playTrackAt(nextIdx, true);
+    playTrackAt(nextIdx, true, 0);
   }
 
   function playPrev() {
@@ -493,21 +784,33 @@
     if (audio.currentTime > 4) {
       audio.currentTime = 0;
       renderProgressBar();
+      savePlaybackSnapshot(true);
       return;
     }
     var prevIdx = state.currentIndex - 1;
     if (prevIdx < 0) prevIdx = state.repeat === "all" ? (state.queue.length - 1) : 0;
-    playTrackAt(prevIdx, true);
+    playTrackAt(prevIdx, true, 0);
   }
+
+  audio.addEventListener("loadedmetadata", function () {
+    if (state.pendingResumeSeekSec > 0 && isFinite(audio.duration) && audio.duration > 1) {
+      var target = Math.min(state.pendingResumeSeekSec, Math.max(0, audio.duration - 1));
+      state.pendingResumeSeekSec = 0;
+      try { audio.currentTime = target; } catch (e) {}
+    }
+    renderProgressBar();
+  });
 
   audio.addEventListener("play", function () {
     state.isPlaying = true;
     renderTransport();
+    savePlaybackSnapshot(true);
   });
 
   audio.addEventListener("pause", function () {
     state.isPlaying = false;
     renderTransport();
+    savePlaybackSnapshot(true);
   });
 
   audio.addEventListener("ended", function () {
@@ -516,6 +819,7 @@
 
   audio.addEventListener("timeupdate", function () {
     if (!state.isScrubbing) renderProgressBar();
+    savePlaybackSnapshot(false);
     var cur = getCurrentSong();
     if (cur && !state.scrobbledCurrent && audio.duration > 10) {
       if (audio.currentTime >= Math.min(240, audio.duration * 0.5)) {
@@ -525,8 +829,11 @@
     }
   });
 
-  audio.addEventListener("loadedmetadata", function () {
-    renderProgressBar();
+  // Persist exact playback position right before iCUE unloads widget on Desktop mode switch
+  window.addEventListener("beforeunload", function () { savePlaybackSnapshot(true); });
+  window.addEventListener("pagehide", function () { savePlaybackSnapshot(true); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) savePlaybackSnapshot(true);
   });
 
   // ---------------- RATINGS & FAVORITES ----------------
@@ -536,6 +843,7 @@
     updateSongField(songId, "userRating", val);
     renderNowPlaying();
     if (state.activeTab === "queue" || state.activeTab === "search") renderRightView();
+    savePlaybackSnapshot(true);
     subsonicCall("setRating.view", { id: songId, rating: val })
       .then(function () { showToast(val > 0 ? ("Rated " + val + " / 5 stars") : "Rating cleared"); })
       .catch(function (e) { showToast("Rating error: " + e.message); });
@@ -547,6 +855,7 @@
     updateSongField(songId, "starred", next ? new Date().toISOString() : undefined);
     renderNowPlaying();
     if (state.activeTab === "queue" || state.activeTab === "search") renderRightView();
+    savePlaybackSnapshot(true);
     subsonicCall(next ? "star.view" : "unstar.view", { id: songId })
       .then(function () { showToast(next ? "Added to Favorites" : "Removed from Favorites"); })
       .catch(function (e) { showToast("Favorite error: " + e.message); });
@@ -566,7 +875,7 @@
     els.queueBadge.textContent = String(state.queue.length);
 
     if (!song) {
-      els.songTitle.textContent = state.ndConnected ? "Select a playlist or album" : "Sign in to Navidrome";
+      els.songTitle.textContent = state.ndConnected ? "Select a playlist or search" : "Sign in to Navidrome";
       els.songArtist.textContent = state.ndConnected ? "Direct Navidrome Player" : "Tap Navidrome to connect";
       els.songAlbum.textContent = "";
       els.coverImg.hidden = true;
@@ -646,7 +955,9 @@
     var dur = (isFinite(audio.duration) && audio.duration > 0)
       ? audio.duration
       : ((song && Number(song.duration)) || 0);
-    var cur = state.isScrubbing ? (Number(els.progressSlider.value) || 0) : (audio.currentTime || 0);
+    var cur = state.isScrubbing
+      ? (Number(els.progressSlider.value) || 0)
+      : (state.pendingResumeSeekSec > 0 ? state.pendingResumeSeekSec : (audio.currentTime || 0));
 
     els.timeElapsed.textContent = formatSec(cur);
     if (song && dur > 0) {
@@ -675,7 +986,7 @@
       els.trackList.innerHTML = "";
       var box = document.createElement("div");
       box.className = "empty-box";
-      box.innerHTML = "<h3>Sign in to Navidrome</h3><p>Enter your Navidrome username and password to stream music directly, browse playlists/albums, and rate tracks.</p>";
+      box.innerHTML = "<h3>Sign in to Navidrome</h3><p>Enter your Navidrome username and password to stream music directly, browse playlists, launch AudioMuse Radio, and rate tracks.</p>";
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "m-btn primary";
@@ -714,18 +1025,17 @@
     } else if (state.activeTab === "search") {
       els.trackList.hidden = false;
       els.cardGrid.hidden = true;
-      renderSearchRows();
+      renderSearchResults();
     }
   }
 
   function renderQueueRows() {
     els.trackList.innerHTML = "";
     if (state.queue.length === 0) {
-      els.trackList.innerHTML = '<div class="empty-box"><h3>Queue is Empty</h3><p>Tap <strong>Playlists</strong>, <strong>Albums</strong>, or <strong>Search</strong> above to start listening directly from Navidrome.</p></div>';
+      els.trackList.innerHTML = '<div class="empty-box"><h3>Queue is Empty</h3><p>Tap <strong>Playlists</strong> or <strong>Search</strong> above to play or start an AudioMuse Radio.</p></div>';
       return;
     }
 
-    // Pin active track at top, then the rest in live playback order
     var ordered = [];
     for (var i = 0; i < state.queue.length; i++) {
       if (i === state.currentIndex) ordered.unshift({ t: state.queue[i], idx: i });
@@ -739,16 +1049,94 @@
     els.trackList.appendChild(frag);
   }
 
-  function renderSearchRows() {
+  function renderSearchResults() {
     els.trackList.innerHTML = "";
-    if (state.searchSongs.length === 0) {
-      els.trackList.innerHTML = '<div class="empty-box"><h3>Search Navidrome</h3><p>Type an artist, song, or album above. Tap a track to play now, or + to queue next.</p></div>';
+    var hasAny = state.searchArtists.length > 0 || state.searchAlbums.length > 0 || state.searchSongs.length > 0;
+    if (!hasAny) {
+      els.trackList.innerHTML = '<div class="empty-box"><h3>Search Artists, Albums &amp; Tracks</h3><p>Type a name above, then tap any result to play or hit <strong>Radio</strong> to start an AudioMuse sonic mix with a ' + config.minArtistGap + '-song artist gap.</p></div>';
       return;
     }
+
     var frag = document.createDocumentFragment();
-    state.searchSongs.forEach(function (t, i) {
-      frag.appendChild(buildTrackRow(t, i, false));
-    });
+
+    if (state.searchArtists.length > 0) {
+      var lblA = document.createElement("div");
+      lblA.className = "search-section-label";
+      lblA.textContent = "Artists";
+      frag.appendChild(lblA);
+
+      state.searchArtists.forEach(function (art) {
+        var row = document.createElement("div");
+        row.className = "search-entity-row";
+        var imgSrc = art.coverArt ? buildSubsonicUrl("getCoverArt.view", { id: art.coverArt, size: 160 }) : "resources/icon.svg";
+        row.innerHTML =
+          '<img class="entity-art round" loading="lazy" src="' + imgSrc + '" alt="" />' +
+          '<div class="t-info"><div class="t-name">' + escapeHtml(art.name) + '</div><div class="t-sub">' + (art.albumCount || 0) + ' albums</div></div>';
+        var acts = document.createElement("div");
+        acts.className = "entity-actions";
+        var rBtn = document.createElement("button");
+        rBtn.type = "button";
+        rBtn.className = "radio-chip-btn";
+        rBtn.textContent = "Artist Radio";
+        rBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          startArtistRadio(art);
+        });
+        acts.appendChild(rBtn);
+        row.appendChild(acts);
+        row.addEventListener("click", function () { startArtistRadio(art); });
+        frag.appendChild(row);
+      });
+    }
+
+    if (state.searchAlbums.length > 0) {
+      var lblB = document.createElement("div");
+      lblB.className = "search-section-label";
+      lblB.textContent = "Albums";
+      frag.appendChild(lblB);
+
+      state.searchAlbums.forEach(function (alb) {
+        var row = document.createElement("div");
+        row.className = "search-entity-row";
+        var imgSrc = alb.coverArt ? buildSubsonicUrl("getCoverArt.view", { id: alb.coverArt, size: 160 }) : "resources/icon.svg";
+        row.innerHTML =
+          '<img class="entity-art" loading="lazy" src="' + imgSrc + '" alt="" />' +
+          '<div class="t-info"><div class="t-name">' + escapeHtml(alb.name) + '</div><div class="t-sub">' + escapeHtml(alb.artist || "") + (alb.year ? (" \u2022 " + alb.year) : "") + '</div></div>';
+        var acts = document.createElement("div");
+        acts.className = "entity-actions";
+        var rBtn = document.createElement("button");
+        rBtn.type = "button";
+        rBtn.className = "radio-chip-btn";
+        rBtn.textContent = "Album Radio";
+        rBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          startAlbumRadio(alb);
+        });
+        acts.appendChild(rBtn);
+        row.appendChild(acts);
+        row.addEventListener("click", function () {
+          subsonicCall("getAlbum.view", { id: alb.id })
+            .then(function (sr) {
+              var tracks = (sr.album && sr.album.song) || [];
+              loadTracksAndPlay(tracks, "Album: " + alb.name, false);
+            })
+            .catch(function (e) { showToast("Album error: " + e.message); });
+        });
+        frag.appendChild(row);
+      });
+    }
+
+    if (state.searchSongs.length > 0) {
+      var lblT = document.createElement("div");
+      lblT.className = "search-section-label";
+      lblT.textContent = "Tracks";
+      frag.appendChild(lblT);
+
+      state.searchSongs.forEach(function (t, i) {
+        frag.appendChild(buildTrackRow(t, i, false));
+      });
+    }
+
     els.trackList.appendChild(frag);
   }
 
@@ -761,11 +1149,17 @@
     var dragHandle = document.createElement("button");
     dragHandle.type = "button";
     dragHandle.className = "t-drag";
-    dragHandle.title = isQueue ? "Drag to reorder" : "";
-    dragHandle.innerHTML = isQueue
-      ? '<svg viewBox="0 0 24 24"><path d="M9 5h2v2H9V5zm4 0h2v2h-2V5zM9 11h2v2H9v-2zm4 0h2v2h-2v-2zM9 17h2v2H9v-2zm4 0h2v2h-2v-2z" fill="currentColor"/></svg>'
-      : "";
-    if (isQueue && !isCurrent) bindRowDrag(dragHandle, row, idx);
+    dragHandle.title = isQueue ? "Drag to reorder" : "Start Track Radio";
+    if (isQueue) {
+      dragHandle.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 5h2v2H9V5zm4 0h2v2h-2V5zM9 11h2v2H9v-2zm4 0h2v2h-2v-2zM9 17h2v2H9v-2zm4 0h2v2h-2v-2z" fill="currentColor"/></svg>';
+      if (!isCurrent) bindRowDrag(dragHandle, row, idx);
+    } else {
+      dragHandle.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 10a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm0-6a8 8 0 0 0-8 8c0 2.21.9 4.21 2.35 5.65l1.42-1.42A5.98 5.98 0 0 1 6 12a6 6 0 0 1 12 0c0 1.66-.67 3.16-1.76 4.24l1.41 1.41A7.96 7.96 0 0 0 20 12a8 8 0 0 0-8-8z" fill="#6ee7b7"/></svg>';
+      dragHandle.addEventListener("click", function (e) {
+        e.stopPropagation();
+        startTrackRadio(t, false);
+      });
+    }
 
     var num = document.createElement("div");
     num.className = "t-num";
@@ -782,7 +1176,6 @@
     info.appendChild(nm);
     info.appendChild(sub);
 
-    // Duration BEFORE ratings
     var dur = document.createElement("div");
     dur.className = "t-dur";
     dur.textContent = formatSec(t.duration || 0);
@@ -827,7 +1220,7 @@
         removeFromQueue(idx);
       });
     } else {
-      actBtn.title = "Add to queue next";
+      actBtn.title = "Queue next";
       actBtn.textContent = "+";
       actBtn.addEventListener("click", function (e) {
         e.stopPropagation();
@@ -835,6 +1228,7 @@
         state.queue.splice(insertAt, 0, t);
         els.queueBadge.textContent = String(state.queue.length);
         saveQueueToServer();
+        savePlaybackSnapshot(true);
         showToast("Queued next: " + t.title);
       });
     }
@@ -848,13 +1242,13 @@
 
     row.addEventListener("click", function () {
       if (isQueue) {
-        playTrackAt(idx, true);
+        playTrackAt(idx, true, 0);
       } else {
         var insertAt = Math.max(0, state.currentIndex + 1);
         state.queue.splice(insertAt, 0, t);
         els.queueBadge.textContent = String(state.queue.length);
         switchTab("queue");
-        playTrackAt(insertAt, true);
+        playTrackAt(insertAt, true, 0);
       }
     });
 
@@ -871,7 +1265,7 @@
       state.currentIndex = -1;
     } else if (wasCurrent) {
       var nextIdx = Math.min(idx, state.queue.length - 1);
-      playTrackAt(nextIdx, state.isPlaying);
+      playTrackAt(nextIdx, state.isPlaying, 0);
     } else if (idx < state.currentIndex) {
       state.currentIndex--;
     }
@@ -879,6 +1273,7 @@
     renderNowPlaying();
     renderRightView();
     saveQueueToServer();
+    savePlaybackSnapshot(true);
   }
 
   function bindRowDrag(handle, row, fromIdx) {
@@ -935,12 +1330,12 @@
         insertAt = Math.max(0, Math.min(state.queue.length, insertAt));
         state.queue.splice(insertAt, 0, moved);
 
-        // Keep currentIndex pointing to the active playing song!
         if (currentSongRef) {
           state.currentIndex = state.queue.indexOf(currentSongRef);
         }
         renderRightView();
         saveQueueToServer();
+        savePlaybackSnapshot(true);
         showToast("Queue reordered");
       }
 
@@ -969,37 +1364,11 @@
         subsonicCall("getPlaylist.view", { id: pl.id })
           .then(function (sr) {
             var tracks = (sr.playlist && sr.playlist.entry) || [];
-            loadTracksAndPlay(tracks, pl.name);
+            // Apply artist-cooldown spreading so smart playlists / mixes don't repeat artists within minArtistGap songs
+            var spread = spreadByArtistGap(tracks, config.minArtistGap, [], {}, tracks.length);
+            loadTracksAndPlay(spread, "Playlist: " + pl.name, false);
           })
           .catch(function (e) { showToast("Playlist error: " + e.message); });
-      });
-      frag.appendChild(card);
-    });
-    els.cardGrid.appendChild(frag);
-  }
-
-  function renderAlbumsGrid() {
-    els.cardGrid.innerHTML = "";
-    if (state.albums.length === 0) {
-      els.cardGrid.innerHTML = '<div class="empty-box"><h3>Loading Albums...</h3></div>';
-      return;
-    }
-    var frag = document.createDocumentFragment();
-    state.albums.forEach(function (alb) {
-      var card = document.createElement("div");
-      card.className = "media-card";
-      var artSrc = alb.coverArt ? buildSubsonicUrl("getCoverArt.view", { id: alb.coverArt, size: 300 }) : "resources/icon.svg";
-      card.innerHTML =
-        '<img class="media-card-art" loading="lazy" src="' + artSrc + '" alt="" />' +
-        '<div class="media-card-title">' + escapeHtml(alb.name) + "</div>" +
-        '<div class="media-card-sub">' + escapeHtml(alb.artist || "") + (alb.year ? (" \u2022 " + alb.year) : "") + "</div>";
-      card.addEventListener("click", function () {
-        subsonicCall("getAlbum.view", { id: alb.id })
-          .then(function (sr) {
-            var tracks = (sr.album && sr.album.song) || [];
-            loadTracksAndPlay(tracks, alb.name);
-          })
-          .catch(function (e) { showToast("Album error: " + e.message); });
       });
       frag.appendChild(card);
     });
@@ -1103,12 +1472,31 @@
     els.btnShuffle.addEventListener("click", function () {
       state.shuffle = !state.shuffle;
       renderTransport();
+      savePlaybackSnapshot(true);
       showToast(state.shuffle ? "Shuffle ON" : "Shuffle OFF");
     });
     els.btnRepeat.addEventListener("click", function () {
       state.repeat = state.repeat === "none" ? "all" : (state.repeat === "all" ? "one" : "none");
       renderTransport();
+      savePlaybackSnapshot(true);
       showToast("Repeat: " + state.repeat.toUpperCase());
+    });
+
+    // Now Playing 1-tap AudioMuse Radio
+    els.btnRadio.addEventListener("click", function () {
+      var cur = getCurrentSong();
+      if (!cur) {
+        showToast("Play a track or use Search to start a Radio");
+        return;
+      }
+      startTrackRadio(cur, true);
+    });
+
+    els.btnInfRadio.addEventListener("click", function () {
+      state.infiniteRadio = !state.infiniteRadio;
+      updateRadioPills();
+      savePlaybackSnapshot(true);
+      showToast(state.infiniteRadio ? "Infinite Radio ON" : "Infinite Radio OFF");
     });
 
     els.btnFav.addEventListener("click", function () {
@@ -1137,10 +1525,12 @@
       if (!state.isScrubbing) return;
       var target = Number(els.progressSlider.value) || 0;
       state.isScrubbing = false;
+      state.pendingResumeSeekSec = 0;
       if (isFinite(audio.duration) && audio.duration > 0) {
         audio.currentTime = Math.max(0, Math.min(audio.duration, target));
       }
       renderProgressBar();
+      savePlaybackSnapshot(true);
     }
     els.progressSlider.addEventListener("change", commitSeek);
     els.progressSlider.addEventListener("pointerup", commitSeek);
@@ -1149,36 +1539,30 @@
       renderProgressBar();
     });
 
-    // Volume Slider & Mute
-    els.volSlider.addEventListener("input", function () {
-      setVolume(els.volSlider.value, false);
-    });
-    els.volSlider.addEventListener("change", function () {
-      setVolume(els.volSlider.value, true);
-    });
-    els.btnMute.addEventListener("click", function () {
-      setVolume(config.volume > 0 ? 0 : (state.preMuteVol || 70), true);
-    });
-
     // Tabs
     tabBtns.forEach(function (b) {
       b.addEventListener("click", function () { switchTab(b.dataset.tab); });
     });
 
-    // Search
+    // Search Artists + Albums + Tracks
     var searchTimer = null;
     els.searchInput.addEventListener("input", function () {
       if (searchTimer) clearTimeout(searchTimer);
       var q = els.searchInput.value.trim();
       searchTimer = setTimeout(function () {
         if (!q) {
+          state.searchArtists = [];
+          state.searchAlbums = [];
           state.searchSongs = [];
           renderRightView();
           return;
         }
-        subsonicCall("search3.view", { query: q, songCount: 35, albumCount: 0, artistCount: 0 })
+        subsonicCall("search3.view", { query: q, artistCount: 6, albumCount: 8, songCount: 25 })
           .then(function (sr) {
-            state.searchSongs = (sr.searchResult3 && sr.searchResult3.song) || [];
+            var res = sr.searchResult3 || {};
+            state.searchArtists = res.artist || [];
+            state.searchAlbums = res.album || [];
+            state.searchSongs = res.song || [];
             renderRightView();
           })
           .catch(function () {});
@@ -1186,6 +1570,8 @@
     });
     els.btnSearchClear.addEventListener("click", function () {
       els.searchInput.value = "";
+      state.searchArtists = [];
+      state.searchAlbums = [];
       state.searchSongs = [];
       renderRightView();
     });
@@ -1254,6 +1640,7 @@
     try { if (typeof navidromePass !== "undefined") merged.navidromePass = navidromePass; } catch (e) {}
     try { if (typeof accentColor !== "undefined") merged.accentColor = accentColor; } catch (e) {}
     try { if (typeof bgOpacity !== "undefined") merged.bgOpacity = bgOpacity; } catch (e) {}
+    try { if (typeof minArtistGap !== "undefined") merged.minArtistGap = minArtistGap; } catch (e) {}
     if (payloadSettings && typeof payloadSettings === "object") Object.assign(merged, payloadSettings);
 
     var changedCreds = false;
@@ -1271,6 +1658,7 @@
     }
     if (typeof merged.accentColor === "string" && merged.accentColor) config.accentColor = merged.accentColor;
     if (typeof merged.bgOpacity === "number" && isFinite(merged.bgOpacity)) config.bgOpacity = merged.bgOpacity;
+    if (typeof merged.minArtistGap === "number" && isFinite(merged.minArtistGap)) config.minArtistGap = merged.minArtistGap;
 
     saveLocal();
     applyTheme();
@@ -1282,7 +1670,7 @@
   // ---------------- BOOTSTRAP ----------------
   loadLocal();
   applyTheme();
-  setVolume(config.volume, false);
+  setVolume(100, false);
   bindEvents();
   renderNowPlaying();
   renderRightView();
