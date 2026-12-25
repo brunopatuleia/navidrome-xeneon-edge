@@ -14,7 +14,7 @@
     volume: 80,
     fadeOnSleep: true,
     minArtistGap: 5,
-    showVisualizer: true
+    vizPreset: "winamp"
   };
 
   var audio = new Audio();
@@ -61,7 +61,9 @@
     audioCtx: null,
     analyser: null,
     fftData: null,
+    timeData: null,
     vizPeaks: [],
+    vizPhase: 0,
     vizLastFrameAt: 0
   };
 
@@ -81,8 +83,6 @@
     songAlbum: $("song-album"),
     btnFav: $("btn-fav"),
     btnClearStar: $("btn-clear-star"),
-    vizMiniWrap: $("viz-mini-wrap"),
-    vizMiniCanvas: $("viz-mini-canvas"),
     timeElapsed: $("time-elapsed"),
     progressSlider: $("progress-slider"),
     progressFill: $("progress-fill"),
@@ -135,6 +135,8 @@
   var starBtns = Array.prototype.slice.call(document.querySelectorAll(".stars-strip .star-btn"));
   var tabBtns = Array.prototype.slice.call(document.querySelectorAll(".tab-group .tab-btn"));
   var xlModeBtns = Array.prototype.slice.call(document.querySelectorAll(".xl-mode-btn"));
+  var vizChipBtns = Array.prototype.slice.call(document.querySelectorAll(".viz-chip"));
+  var VIZ_ORDER = ["winamp", "bars", "wave", "radial", "mirror", "plasma"];
 
   // ---------------- PURE-JS MD5 ----------------
   function md5(str) {
@@ -336,7 +338,6 @@
   function applyTheme() {
     document.documentElement.style.setProperty("--accent", config.accentColor || "#38bdf8");
     document.documentElement.style.setProperty("--bg-opacity", (Number(config.bgOpacity) || 94) + "%");
-    if (els.vizMiniWrap) els.vizMiniWrap.hidden = !config.showVisualizer;
   }
 
   function getCurrentSong() {
@@ -592,17 +593,45 @@
   function startArtistRadio(artistObj) {
     if (!artistObj || !artistObj.id) return;
     showToast("Building AudioMuse Artist Radio: " + artistObj.name + "...");
-    subsonicCall("getSimilarSongs2.view", { id: artistObj.id, count: 75 })
-      .then(function (sr) {
-        var raw = (sr.similarSongs2 && sr.similarSongs2.song) || [];
-        var mixed = spreadByArtistGap(raw, config.minArtistGap, [], {}, 30);
-        if (mixed.length === 0) {
+    var pickedNorm = normArtist({ artist: artistObj.name });
+
+    Promise.all([
+      subsonicCall("getTopSongs.view", { artist: artistObj.name, count: 10 })
+        .then(function (r) { return (r.topSongs && r.topSongs.song) || []; })
+        .catch(function () { return []; }),
+      subsonicCall("getSimilarSongs2.view", { id: artistObj.id, count: 75 })
+        .then(function (r) { return (r.similarSongs2 && r.similarSongs2.song) || []; })
+    ])
+      .then(function (results) {
+        var topSongs = results[0];
+        var raw = results[1];
+
+        // Always open Artist Radio with a track by the picked artist!
+        var lead = null;
+        if (topSongs.length > 0) {
+          lead = topSongs[Math.floor(Math.random() * Math.min(5, topSongs.length))];
+        } else {
+          for (var i = 0; i < raw.length; i++) {
+            if (normArtist(raw[i]) === pickedNorm) { lead = raw[i]; break; }
+          }
+        }
+
+        var exclude = {};
+        var seedRecent = [];
+        if (lead && lead.id) {
+          exclude[lead.id] = true;
+          seedRecent.push(normArtist(lead));
+        }
+
+        var mixed = spreadByArtistGap(raw, config.minArtistGap, seedRecent, exclude, lead ? 29 : 30);
+        var finalQueue = lead ? [lead].concat(mixed) : mixed;
+        if (finalQueue.length === 0) {
           showToast("No similar tracks found for " + artistObj.name);
           return;
         }
         state.infiniteRadio = true;
         updateRadioPills();
-        loadTracksAndPlay(mixed, "Artist Radio: " + artistObj.name, true);
+        loadTracksAndPlay(finalQueue, "Artist Radio: " + artistObj.name, true);
       })
       .catch(function (e) {
         showToast("Artist Radio failed: " + e.message);
@@ -857,7 +886,7 @@
     }
   });
 
-  // ---------------- REAL-TIME FFT AUDIO VISUALIZER ----------------
+  // ---------------- REAL-TIME WINAMP-STYLE VISUALIZERS ----------------
   function ensureAudioAnalyser() {
     if (state.analyser) return;
     try {
@@ -873,77 +902,233 @@
       state.audioCtx = ctx;
       state.analyser = analyser;
       state.fftData = new Uint8Array(analyser.frequencyBinCount);
-    } catch (e) {
-      // Fallback safely if audio graph cannot attach
-    }
+      state.timeData = new Uint8Array(analyser.fftSize);
+    } catch (e) {}
   }
 
-  function drawSpectrumOnCanvas(canvas, barsCount, showPeaks) {
+  function setVizPreset(name, save) {
+    if (VIZ_ORDER.indexOf(name) === -1) name = "winamp";
+    config.vizPreset = name;
+    vizChipBtns.forEach(function (b) {
+      b.classList.toggle("active", b.dataset.viz === name);
+    });
+    if (save) saveLocal();
+  }
+
+  function getSpectrumLevels(count) {
+    var hasFft = Boolean(state.analyser && state.fftData && state.isPlaying);
+    if (hasFft) state.analyser.getByteFrequencyData(state.fftData);
+    if (state.vizPeaks.length !== count) state.vizPeaks = new Array(count).fill(0);
+
+    var levels = new Array(count);
+    for (var i = 0; i < count; i++) {
+      var lv = 0.03;
+      if (hasFft) {
+        var bin = Math.min(state.fftData.length - 1, Math.floor(1 + (i / count) * 76));
+        lv = Math.max(0.03, state.fftData[bin] / 255);
+      } else {
+        lv = Math.max(0.03, state.vizPeaks[i] * 0.86);
+      }
+      if (lv > state.vizPeaks[i]) state.vizPeaks[i] = lv;
+      else state.vizPeaks[i] = Math.max(0.03, state.vizPeaks[i] - 0.016);
+      levels[i] = lv;
+    }
+    return levels;
+  }
+
+  function drawVisualizerFrame(canvas) {
     if (!canvas || canvas.offsetParent === null) return;
     var ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     var w = canvas.width;
     var h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-
+    var preset = config.vizPreset || "winamp";
     var accent = config.accentColor || "#38bdf8";
-    var gap = Math.max(2, Math.floor(w / (barsCount * 4.5)));
-    var barW = Math.max(2, (w - gap * (barsCount - 1)) / barsCount);
 
-    var hasFft = Boolean(state.analyser && state.fftData && state.isPlaying);
-    if (hasFft) {
-      state.analyser.getByteFrequencyData(state.fftData);
+    if (preset === "plasma") {
+      // MilkDrop-style soft nebula trail
+      ctx.fillStyle = "rgba(6, 9, 16, 0.22)";
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.clearRect(0, 0, w, h);
     }
 
-    if (state.vizPeaks.length !== barsCount) {
-      state.vizPeaks = new Array(barsCount).fill(0);
+    state.vizPhase += state.isPlaying ? 0.065 : 0.012;
+
+    if (preset === "winamp") {
+      // Classic Winamp 2.x segmented LED bricks (green -> yellow -> orange -> red) + falling white peak brick
+      var cols = 28;
+      var rows = 24;
+      var levels = getSpectrumLevels(cols);
+      var gapX = 4;
+      var gapY = 3;
+      var cellW = Math.floor((w - 16 - gapX * (cols - 1)) / cols);
+      var cellH = Math.floor((h - 16 - gapY * (rows - 1)) / rows);
+      var startX = Math.floor((w - (cols * cellW + (cols - 1) * gapX)) / 2);
+
+      for (var c = 0; c < cols; c++) {
+        var litRows = Math.round(levels[c] * rows);
+        var peakRow = Math.min(rows - 1, Math.round(state.vizPeaks[c] * rows));
+        var x = startX + c * (cellW + gapX);
+        for (var r = 0; r < litRows; r++) {
+          var ratio = r / rows;
+          ctx.fillStyle = ratio > 0.82 ? "#ef4444" : (ratio > 0.62 ? "#f97316" : (ratio > 0.38 ? "#eab308" : "#22c55e"));
+          var y = h - 8 - (r + 1) * cellH - r * gapY;
+          ctx.fillRect(x, y, cellW, cellH);
+        }
+        if (peakRow > 0) {
+          var py = h - 8 - (peakRow + 1) * cellH - peakRow * gapY;
+          ctx.fillStyle = "#f8fafc";
+          ctx.fillRect(x, py, cellW, Math.max(3, Math.floor(cellH * 0.65)));
+        }
+      }
+      return;
     }
 
-    var grad = ctx.createLinearGradient(0, h, 0, 0);
-    grad.addColorStop(0, accent);
-    grad.addColorStop(0.75, "#34d399");
-    grad.addColorStop(1, "#fbbf24");
-
-    for (var i = 0; i < barsCount; i++) {
-      var level = 0.04;
-      if (hasFft) {
-        // Focus on musical frequency range (bins 1..78 of 128)
-        var binIdx = Math.min(state.fftData.length - 1, Math.floor(1 + (i / barsCount) * 74));
-        level = Math.max(0.05, state.fftData[binIdx] / 255);
-      } else {
-        level = Math.max(0.04, state.vizPeaks[i] * 0.85);
+    if (preset === "bars") {
+      var bars = 44;
+      var lvBars = getSpectrumLevels(bars);
+      var gap = 4;
+      var bw = Math.max(3, (w - 16 - gap * (bars - 1)) / bars);
+      var grad = ctx.createLinearGradient(0, h, 0, 0);
+      grad.addColorStop(0, accent);
+      grad.addColorStop(0.7, "#34d399");
+      grad.addColorStop(1, "#fbbf24");
+      for (var b = 0; b < bars; b++) {
+        var bh = Math.max(4, Math.round(lvBars[b] * (h - 20)));
+        var bx = 8 + Math.round(b * (bw + gap));
+        ctx.fillStyle = grad;
+        ctx.fillRect(bx, h - 8 - bh, Math.floor(bw), bh);
+        var pkY = h - 8 - Math.round(state.vizPeaks[b] * (h - 20)) - 4;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(bx, Math.max(4, pkY), Math.floor(bw), 3);
       }
+      return;
+    }
 
-      if (level > state.vizPeaks[i]) state.vizPeaks[i] = level;
-      else state.vizPeaks[i] = Math.max(0.04, state.vizPeaks[i] - 0.018);
-
-      var barH = Math.max(3, Math.round(level * (h - 6)));
-      var x = Math.round(i * (barW + gap));
-      var y = h - barH;
-
-      ctx.fillStyle = grad;
-      ctx.fillRect(x, y, Math.max(2, Math.floor(barW)), barH);
-
-      if (showPeaks) {
-        var peakY = Math.max(2, h - Math.round(state.vizPeaks[i] * (h - 6)) - 4);
-        ctx.fillStyle = "#f8fafc";
-        ctx.fillRect(x, peakY, Math.max(2, Math.floor(barW)), 3);
+    if (preset === "mirror") {
+      var mBars = 40;
+      var lvM = getSpectrumLevels(mBars);
+      var mGap = 4;
+      var mbw = Math.max(3, (w - 16 - mGap * (mBars - 1)) / mBars);
+      var midY = h / 2;
+      var mGrad = ctx.createLinearGradient(0, 0, 0, h);
+      mGrad.addColorStop(0, "#fbbf24");
+      mGrad.addColorStop(0.5, accent);
+      mGrad.addColorStop(1, "#34d399");
+      for (var m = 0; m < mBars; m++) {
+        var halfH = Math.max(3, Math.round(lvM[m] * (midY - 14)));
+        var mx = 8 + Math.round(m * (mbw + mGap));
+        ctx.fillStyle = mGrad;
+        ctx.fillRect(mx, midY - halfH, Math.floor(mbw), halfH * 2);
       }
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.fillRect(8, midY - 1, w - 16, 2);
+      return;
+    }
+
+    if (preset === "wave") {
+      var hasTime = Boolean(state.analyser && state.timeData && state.isPlaying);
+      if (hasTime) state.analyser.getByteTimeDomainData(state.timeData);
+      ctx.strokeStyle = "rgba(255,255,255,0.1)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = accent;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      var len = hasTime ? state.timeData.length : 128;
+      for (var t = 0; t < len; t++) {
+        var norm = hasTime ? ((state.timeData[t] - 128) / 128) : (Math.sin(t * 0.14 + state.vizPhase) * 0.04);
+        var wx = (t / (len - 1)) * w;
+        var wy = h / 2 + norm * (h * 0.42);
+        if (t === 0) ctx.moveTo(wx, wy);
+        else ctx.lineTo(wx, wy);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      return;
+    }
+
+    if (preset === "radial") {
+      var spokes = 60;
+      var lvR = getSpectrumLevels(spokes);
+      var cx = w / 2;
+      var cy = h / 2;
+      var bass = (lvR[0] + lvR[1] + lvR[2] + lvR[3]) / 4;
+      var baseR = Math.min(w, h) * (0.2 + bass * 0.08);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      for (var s = 0; s < spokes; s++) {
+        var ang = (s / spokes) * Math.PI * 2 - Math.PI / 2 + state.vizPhase * 0.25;
+        var mag = lvR[s] * (Math.min(w, h) * 0.24);
+        var x1 = cx + Math.cos(ang) * (baseR + 4);
+        var y1 = cy + Math.sin(ang) * (baseR + 4);
+        var x2 = cx + Math.cos(ang) * (baseR + 8 + mag);
+        var y2 = cy + Math.sin(ang) * (baseR + 8 + mag);
+        ctx.strokeStyle = s % 2 === 0 ? accent : "#34d399";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      return;
+    }
+
+    if (preset === "plasma") {
+      var lvP = getSpectrumLevels(32);
+      var low = (lvP[0] + lvP[1] + lvP[2] + lvP[3]) / 4;
+      var mid = (lvP[10] + lvP[12] + lvP[14] + lvP[16]) / 4;
+      var hi = (lvP[22] + lvP[25] + lvP[28]) / 3;
+
+      var orbs = [
+        { x: w * (0.5 + Math.cos(state.vizPhase * 0.9) * 0.28), y: h * (0.5 + Math.sin(state.vizPhase * 1.1) * 0.26), r: 50 + low * 130, col: accent },
+        { x: w * (0.5 + Math.sin(state.vizPhase * 0.7) * 0.3), y: h * (0.5 + Math.cos(state.vizPhase * 0.8) * 0.28), r: 40 + mid * 110, col: "#34d399" },
+        { x: w * (0.5 + Math.cos(state.vizPhase * 1.3 + 2) * 0.25), y: h * (0.5 + Math.sin(state.vizPhase * 0.6 + 1) * 0.25), r: 30 + hi * 95, col: "#fbbf24" }
+      ];
+      orbs.forEach(function (o) {
+        var rg = ctx.createRadialGradient(o.x, o.y, 4, o.x, o.y, o.r);
+        rg.addColorStop(0, o.col);
+        rg.addColorStop(1, "rgba(6, 9, 16, 0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Audio-reactive ribbon across the plasma
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (var p = 0; p < 32; p++) {
+        var px = (p / 31) * w;
+        var py = h * 0.5 + Math.sin(p * 0.35 + state.vizPhase * 2) * (20 + lvP[p] * (h * 0.32));
+        if (p === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
     }
   }
 
   function vizAnimationLoop(ts) {
     requestAnimationFrame(vizAnimationLoop);
-    // Throttle to ~30fps to match iCUE LCD refresh and avoid GPU churn
     if (ts - state.vizLastFrameAt < 32) return;
     state.vizLastFrameAt = ts;
 
-    if (config.showVisualizer && els.vizMiniCanvas) {
-      drawSpectrumOnCanvas(els.vizMiniCanvas, 42, false);
-    }
     if (state.xlMode === "visualizer" && els.vizXlCanvas) {
-      drawSpectrumOnCanvas(els.vizXlCanvas, 48, true);
+      drawVisualizerFrame(els.vizXlCanvas);
     }
   }
 
@@ -1873,6 +2058,21 @@
       });
     });
 
+    // Visualizer preset chips + tap-canvas-to-cycle
+    vizChipBtns.forEach(function (b) {
+      b.addEventListener("click", function () {
+        setVizPreset(b.dataset.viz, true);
+      });
+    });
+    if (els.vizXlCanvas) {
+      els.vizXlCanvas.addEventListener("click", function () {
+        var idx = VIZ_ORDER.indexOf(config.vizPreset || "winamp");
+        var next = VIZ_ORDER[(idx + 1) % VIZ_ORDER.length];
+        setVizPreset(next, true);
+        showToast("Visualizer: " + next.toUpperCase());
+      });
+    }
+
     [els.xlLyricsView, els.lyricsTabView].forEach(function (c) {
       if (c) {
         c.addEventListener("scroll", function () {
@@ -1978,7 +2178,6 @@
     try { if (typeof accentColor !== "undefined") merged.accentColor = accentColor; } catch (e) {}
     try { if (typeof bgOpacity !== "undefined") merged.bgOpacity = bgOpacity; } catch (e) {}
     try { if (typeof minArtistGap !== "undefined") merged.minArtistGap = minArtistGap; } catch (e) {}
-    try { if (typeof showVisualizer !== "undefined") merged.showVisualizer = showVisualizer; } catch (e) {}
     if (payloadSettings && typeof payloadSettings === "object") Object.assign(merged, payloadSettings);
 
     var changedCreds = false;
@@ -1997,7 +2196,6 @@
     if (typeof merged.accentColor === "string" && merged.accentColor) config.accentColor = merged.accentColor;
     if (typeof merged.bgOpacity === "number" && isFinite(merged.bgOpacity)) config.bgOpacity = merged.bgOpacity;
     if (typeof merged.minArtistGap === "number" && isFinite(merged.minArtistGap)) config.minArtistGap = merged.minArtistGap;
-    if (typeof merged.showVisualizer === "boolean") config.showVisualizer = merged.showVisualizer;
 
     saveLocal();
     applyTheme();
@@ -2009,6 +2207,7 @@
   // ---------------- BOOTSTRAP ----------------
   loadLocal();
   applyTheme();
+  setVizPreset(config.vizPreset || "winamp", false);
   setVolume(100, false);
   bindEvents();
   renderNowPlaying();
