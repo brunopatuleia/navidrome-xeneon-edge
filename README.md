@@ -16,7 +16,10 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for th
 
 ## Features
 - **Direct Navidrome Audio Streaming**: Plays audio directly inside the widget via the Subsonic API (`stream.view`)—completely independent of browser tabs or Windows Media Control conflicts.
-- **Now Playing & Real Seek Bar**: High-res cover art, codec/bitrate badge, live elapsed/remaining seek bar, volume slider & mute toggle, shuffle/repeat, and automatic Navidrome scrobbling (`scrobble.view`).
+- **Exact Playback Resume**: Automatically saves your active queue, track, and exact seek position so switching XENEON EDGE between **iCUE Widgets** and **Desktop** modes resumes right where you left off.
+- **AudioMuse-AI / Subsonic Sonic Radio (`∞ Radio`)**: 1-tap **Radio** on Now Playing plus **Artist Radio**, **Album Radio**, and **Track Radio** in Search (powered by `getSimilarSongs2.view` / AudioMuse-AI plugin), with Infinite Radio auto-append.
+- **5-Song Artist Cooldown**: Configurable minimum artist gap (`0–10`, default `5`) across Radio mixes, Playlists/Smart Playlists, Infinite Radio, and Shuffle so the same artist never repeats back-to-back.
+- **Now Playing & Real Seek Bar**: High-res cover art, codec/bitrate badge, live elapsed/remaining seek bar, shuffle/repeat, and automatic Navidrome scrobbling (`scrobble.view`).
 - **1–5 ★ Ratings & ♥ Favorites**: Rate and favorite both the currently playing track and any track in your queue or search results, synced straight to Navidrome.
 - **Live Touch & Mouse Drag-to-Reorder Queue**: Pinned sticky highlight for the playing track, track duration displayed before ratings, drag handles (`⋮⋮`) to reorder tracks with mouse or touch, and server queue sync (`savePlayQueue.view`).
 - **Built-in Playlists & Search**: Browse and launch your Navidrome playlists or search tracks directly from the XENEON EDGE touchscreen.
