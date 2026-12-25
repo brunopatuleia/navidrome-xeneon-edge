@@ -294,6 +294,22 @@ input {
   cursor: pointer;
 }
 
+.viz-mini-wrap {
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(8, 11, 18, 0.72);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  padding: 4px 8px;
+}
+
+.viz-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 /* REAL SEEK BAR */
 .progress-row {
   display: flex;
@@ -1207,6 +1223,111 @@ input {
   font-weight: 700;
   color: #ffffff;
   pointer-events: none;
+}
+
+/* XL THIRD PANEL: SYNCED LYRICS & BIG VISUALIZER */
+.xl-panel {
+  display: none;
+  position: relative;
+  z-index: 1;
+  flex-direction: column;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lyrics-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lyrics-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 16px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-behavior: smooth;
+}
+
+.lyrics-scroll::-webkit-scrollbar {
+  width: 7px;
+}
+
+.lyrics-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+.lyric-line {
+  padding: 8px 12px;
+  border-radius: 11px;
+  border-left: 3px solid transparent;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.lyric-line.past {
+  color: rgba(148, 163, 184, 0.55);
+}
+
+.lyric-line.active {
+  color: #ffffff;
+  font-size: 21px;
+  font-weight: 800;
+  background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, 0.04));
+  border-left-color: var(--accent);
+}
+
+.lyric-line.plain {
+  color: var(--text-2);
+  cursor: default;
+}
+
+.xl-viz-view {
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  display: flex;
+  align-items: stretch;
+}
+
+.viz-xl-canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  background: rgba(7, 10, 16, 0.78);
+  border: 1px solid var(--border);
+  display: block;
+}
+
+/* XL 2560x720 3-Column Adaptive Mode */
+@media (min-width: 2100px) {
+  .nd-shell {
+    grid-template-columns: minmax(650px, 34%) minmax(760px, 39%) minmax(480px, 27%);
+    gap: 16px;
+    padding: 16px 18px;
+  }
+  .xl-panel {
+    display: flex;
+  }
+  .tab-lyrics-compact {
+    display: none;
+  }
 }
 
 @media (min-width: 1700px) {
