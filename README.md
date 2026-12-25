@@ -6,9 +6,9 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for th
 
 ## Screenshots
 
-| Now Playing & Live Queue | Playlists Browser |
+| AudioMuse-AI Related Tracks (`25 Similar`) | Playlists Browser |
 | :---: | :---: |
-| ![Now Playing & Queue](docs/screenshots/now-playing-queue.jpg) | ![Playlists](docs/screenshots/playlists.jpg) |
+| ![Related Tracks](docs/screenshots/xl-related.jpg) | ![Playlists](docs/screenshots/playlists.jpg) |
 
 | Instant Search | Sleep Timer & Volume Fade |
 | :---: | :---: |
