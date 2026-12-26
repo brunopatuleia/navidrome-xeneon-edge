@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -23,6 +24,23 @@ namespace NavidromeEdgeDesktop
         private static void Main()
         {
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { } // PerMonitorV2
+
+            // Close any previously running NavidromeEdge instance so WebView2 never hits 0x8007139F lock
+            var me = Process.GetCurrentProcess();
+            foreach (var p in Process.GetProcesses())
+            {
+                if (p.Id == me.Id) continue;
+                try
+                {
+                    if (p.ProcessName.StartsWith("NavidromeEdge", StringComparison.OrdinalIgnoreCase))
+                    {
+                        p.Kill();
+                        p.WaitForExit(1500);
+                    }
+                }
+                catch { }
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
