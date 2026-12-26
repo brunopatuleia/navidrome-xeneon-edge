@@ -25,12 +25,12 @@ jobs:
       - shell: pwsh
         run: |
           $tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } elseif ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev" }
-          $zipName = "NavidromeEdge-Desktop-win-x64_${tag}.zip"
-          Compress-Archive -Path "dist/NavidromeEdge-Desktop/*" -DestinationPath $zipName -Force
-          echo "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+          $exeName = "NavidromeEdge_${tag}.exe"
+          Copy-Item "dist/NavidromeEdge-Desktop/NavidromeEdge.exe" $exeName -Force
+          echo "EXE_NAME=$exeName" >> $env:GITHUB_ENV
           echo "TARGET_TAG=$tag" >> $env:GITHUB_ENV
       - if: env.TARGET_TAG != 'dev'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$env:TARGET_TAG" "$env:ZIP_NAME" --clobber
+        run: gh release upload "$env:TARGET_TAG" "$env:EXE_NAME" --clobber
