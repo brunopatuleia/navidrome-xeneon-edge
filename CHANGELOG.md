@@ -2,6 +2,13 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.2] — 2026-12-26
+### Fixed
+- **Windows Desktop Mode (`NavidromeEdge.exe`)**:
+  - Switched virtual host origin from `https://navidrome.edge` to `http://navidrome.edge` so local `http://` LAN Navidrome servers connect without Chromium mixed-content blocking (while still supporting `https://` servers).
+  - Enabled Win32 `PerMonitorV2` DPI awareness so the borderless window snaps cleanly to the exact physical `2560×720` XENEON EDGE bounds.
+  - Updated the XL 3-column media query to also trigger on ultra-wide `>= 3:1` displays under Windows 125%–175% DPI scaling.
+
 ## [v2.9.1] — 2026-12-26
 ### Added
 - **Experimental Portrait Mode (`720×2560`)**: Added responsive `@media (orientation: portrait)` CSS that stacks Now Playing, Queue/Playlists/Library/Search, and Lyrics/Visualizer/Related vertically on portrait displays *(untested on physical portrait hardware)*.

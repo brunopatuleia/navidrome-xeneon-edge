@@ -1624,12 +1624,12 @@ input {
   transform: scale(0.92);
 }
 
-/* XL 2560x720 3-Column Adaptive Mode */
-@media (min-width: 2100px) {
+/* XL 2560x720 3-Column Adaptive Mode (also handles Windows 125%-175% DPI scaling on 32:9+ displays) */
+@media (min-width: 2100px), (min-width: 1400px) and (min-aspect-ratio: 3/1) {
   .nd-shell {
-    grid-template-columns: minmax(650px, 34%) minmax(760px, 39%) minmax(480px, 27%);
-    gap: 16px;
-    padding: 16px 18px;
+    grid-template-columns: minmax(480px, 34%) minmax(540px, 39%) minmax(360px, 27%);
+    gap: 14px;
+    padding: 14px 16px;
   }
   .xl-panel {
     display: flex;

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -15,9 +16,13 @@ namespace NavidromeEdgeDesktop
     {
         private static string _runtimeBinDir;
 
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
         [STAThread]
         private static void Main()
         {
+            try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { } // PerMonitorV2
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -177,7 +182,7 @@ namespace NavidromeEdgeDesktop
                     CoreWebView2HostResourceAccessKind.Allow
                 );
 
-                _webView.CoreWebView2.Navigate("https://navidrome.edge/index.html");
+                _webView.CoreWebView2.Navigate("http://navidrome.edge/index.html");
             }
             catch (Exception ex)
             {
