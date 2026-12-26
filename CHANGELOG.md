@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.8.0] — 2026-12-26
+### Added
+- **Real Audio Waveform Seek Bar**: Replaced the flat progress bar with a mirrored Symfonium/Plexamp-style audio waveform seek bar decoded directly from the playing track (via lightweight 64kbps transcoded stream + Web Audio `decodeAudioData`, with instant organic fallback and 50-track in-memory cache). Tap or drag anywhere along the waveform to seek.
+
 ## [v2.7.0] — 2026-12-26
 ### Added
 - **Library Tab**: Added a dedicated **Library** tab alongside **Queue**, **Playlists**, and **Search** with 5 touch-friendly sections:

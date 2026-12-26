@@ -88,7 +88,12 @@
     vizPhase: 0,
     vizLastFrameAt: 0,
     matrixDrops: [],
-    stars: []
+    stars: [],
+    // Real audio waveform seek bar
+    waveformCache: {}, // songId -> Float32Array(128)
+    waveformSongId: null,
+    waveformAbort: null,
+    waveformProgress: 0
   };
 
   function $(id) {
@@ -109,7 +114,7 @@
     btnClearStar: $("btn-clear-star"),
     timeElapsed: $("time-elapsed"),
     progressSlider: $("progress-slider"),
-    progressFill: $("progress-fill"),
+    waveformCanvas: $("waveform-canvas"),
     btnTimeTotal: $("btn-time-total"),
     btnShuffle: $("btn-shuffle"),
     btnPrev: $("btn-prev"),
@@ -1855,6 +1860,9 @@
       b.classList.toggle("lit", Number(b.dataset.star) <= rating);
     });
     els.btnClearStar.hidden = rating === 0;
+    if (song.id !== state.waveformSongId) {
+      loadWaveformForSong(song);
+    }
     renderTransport();
   }
 
@@ -1866,6 +1874,212 @@
     els.btnShuffle.classList.toggle("active", state.shuffle);
     els.btnRepeat.classList.toggle("active", state.repeat !== "none");
     els.repOne.hidden = state.repeat !== "one";
+  }
+
+  function makeFallbackWaveform(songId) {
+    var count = 128;
+    var arr = new Float32Array(count);
+    var seed = dailyHash(String(songId || "idle"));
+    for (var i = 0; i < count; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      var rnd = (seed & 0xffff) / 65535;
+      var env = 0.35 + 0.55 * Math.sin((i / (count - 1)) * Math.PI);
+      arr[i] = Math.max(0.12, Math.min(0.95, env * (0.45 + rnd * 0.55)));
+    }
+    // Smooth neighboring bars for a natural organic silhouette
+    var out = new Float32Array(count);
+    for (var j = 0; j < count; j++) {
+      var prev = arr[Math.max(0, j - 1)];
+      var next = arr[Math.min(count - 1, j + 1)];
+      out[j] = prev * 0.25 + arr[j] * 0.5 + next * 0.25;
+    }
+    return out;
+  }
+
+  function loadWaveformForSong(song) {
+    if (!song || !song.id) {
+      state.waveformSongId = null;
+      drawWaveform(0);
+      return;
+    }
+    state.waveformSongId = song.id;
+    if (state.waveformCache[song.id]) {
+      drawWaveform(state.waveformProgress);
+      return;
+    }
+
+    // Show deterministic organic placeholder immediately while real audio decodes
+    drawWaveform(state.waveformProgress);
+
+    if (state.waveformAbort) {
+      try { state.waveformAbort.abort(); } catch (e) {}
+      state.waveformAbort = null;
+    }
+
+    var songId = song.id;
+    var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    state.waveformAbort = controller;
+
+    // Fetch a lightweight 64kbps MP3 stream so decoding takes ~100ms even for huge FLACs
+    var url = buildSubsonicUrl("stream.view", { id: songId, format: "mp3", maxBitRate: 64 });
+    var fetchOpts = controller ? { signal: controller.signal } : {};
+
+    fetch(url, fetchOpts)
+      .then(function (resp) {
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return resp.arrayBuffer();
+      })
+      .then(function (buf) {
+        if (state.waveformSongId !== songId) return null;
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        var decodeCtx = state.audioCtx || new Ctx();
+        return decodeCtx.decodeAudioData(buf);
+      })
+      .then(function (audioBuf) {
+        if (!audioBuf || state.waveformSongId !== songId) return;
+        var ch = audioBuf.getChannelData(0);
+        var count = 128;
+        var block = Math.max(1, Math.floor(ch.length / count));
+        var raw = new Float32Array(count);
+        var sorted = [];
+
+        for (var i = 0; i < count; i++) {
+          var start = i * block;
+          var end = Math.min(ch.length, start + block);
+          var step = Math.max(1, Math.floor((end - start) / 160));
+          var sumSq = 0;
+          var peak = 0;
+          var n = 0;
+          for (var j = start; j < end; j += step) {
+            var v = Math.abs(ch[j]);
+            if (v > peak) peak = v;
+            sumSq += v * v;
+            n++;
+          }
+          var rms = n > 0 ? Math.sqrt(sumSq / n) : 0;
+          var val = rms * 0.72 + peak * 0.28;
+          raw[i] = val;
+          sorted.push(val);
+        }
+
+        sorted.sort(function (a, b) { return a - b; });
+        var p98 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))] || 1;
+        var p10 = sorted[Math.floor(sorted.length * 0.1)] || 0;
+        var span = Math.max(0.05, p98 - p10 * 0.35);
+
+        var peaks = new Float32Array(count);
+        for (var k = 0; k < count; k++) {
+          var norm = (raw[k] - p10 * 0.35) / span;
+          // Gentle curve so quiet intros and loud choruses clearly contrast
+          peaks[k] = Math.max(0.08, Math.min(1.0, Math.pow(Math.max(0, norm), 0.85)));
+        }
+
+        // Cap cache at 50 songs
+        var keys = Object.keys(state.waveformCache);
+        if (keys.length >= 50) delete state.waveformCache[keys[0]];
+        state.waveformCache[songId] = peaks;
+
+        if (state.waveformSongId === songId) {
+          drawWaveform(state.waveformProgress);
+        }
+      })
+      .catch(function () {
+        // Fallback silhouette remains displayed silently
+      });
+  }
+
+  function drawWaveform(progress) {
+    state.waveformProgress = Math.max(0, Math.min(1, Number(progress) || 0));
+    var canvas = els.waveformCanvas;
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var cssW = canvas.clientWidth || 500;
+    var cssH = canvas.clientHeight || 44;
+    var targetW = Math.max(100, Math.round(cssW * dpr));
+    var targetH = Math.max(24, Math.round(cssH * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    var midY = cssH / 2;
+    var maxHalfH = Math.max(6, midY - 3);
+    var playX = state.waveformProgress * cssW;
+
+    // Subtle center baseline
+    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.fillRect(0, midY - 0.75, cssW, 1.5);
+
+    var song = getCurrentSong();
+    if (!song) {
+      ctx.restore();
+      return;
+    }
+
+    var peaks = state.waveformCache[song.id] || makeFallbackWaveform(song.id);
+    var count = peaks.length;
+    var accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#38bdf8";
+
+    // Draw mirrored smooth filled waveform envelope (Symfonium / Plexamp style)
+    function traceEnvelope() {
+      ctx.beginPath();
+      ctx.moveTo(0, midY);
+      for (var i = 0; i < count; i++) {
+        var x = (i / (count - 1)) * cssW;
+        var y = midY - peaks[i] * maxHalfH;
+        ctx.lineTo(x, y);
+      }
+      for (var j = count - 1; j >= 0; j--) {
+        var x2 = (j / (count - 1)) * cssW;
+        var y2 = midY + peaks[j] * maxHalfH;
+        ctx.lineTo(x2, y2);
+      }
+      ctx.closePath();
+    }
+
+    // Unplayed portion (subtle translucent gray)
+    ctx.save();
+    traceEnvelope();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.fill();
+    ctx.restore();
+
+    // Played portion clipped to playhead (vibrant accent fill)
+    if (playX > 0.5) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, playX, cssH);
+      ctx.clip();
+      traceEnvelope();
+      ctx.fillStyle = accent;
+      ctx.fill();
+      ctx.restore();
+
+      // Subtle brighter center core on played portion
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, playX, cssH);
+      ctx.clip();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.24)";
+      ctx.fillRect(0, midY - 0.75, playX, 1.5);
+      ctx.restore();
+    }
+
+    // Crisp vertical playhead cursor
+    if (playX > 1 && playX < cssW - 1) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(playX - 1, 3, 2, cssH - 6);
+    }
+
+    ctx.restore();
   }
 
   function renderProgressBar() {
@@ -1882,7 +2096,7 @@
       els.progressSlider.disabled = false;
       els.progressSlider.max = dur;
       if (!state.isScrubbing) els.progressSlider.value = cur;
-      els.progressFill.style.width = Math.min(100, (cur / dur) * 100).toFixed(2) + "%";
+      drawWaveform(Math.min(1, Math.max(0, cur / dur)));
       els.btnTimeTotal.textContent = state.showRemaining
         ? ("-" + formatSec(Math.max(0, dur - cur)))
         : formatSec(dur);
@@ -1890,7 +2104,7 @@
       els.progressSlider.disabled = true;
       els.progressSlider.max = 100;
       els.progressSlider.value = 0;
-      els.progressFill.style.width = "0%";
+      drawWaveform(0);
       els.btnTimeTotal.textContent = "0:00";
     }
   }
@@ -3144,6 +3358,7 @@
 
     saveLocal();
     applyTheme();
+    drawWaveform(state.waveformProgress);
     if (changedCreds || !state.ndConnected) connectNavidrome();
   }
 
@@ -3161,6 +3376,10 @@
   applyIcueProps(typeof iCUE_settings !== "undefined" ? iCUE_settings : null, false);
   connectNavidrome();
   requestAnimationFrame(vizAnimationLoop);
+
+  window.addEventListener("resize", function () {
+    drawWaveform(state.waveformProgress);
+  });
 
   setInterval(function () {
     if (state.sleepMode === "countdown") updateSleepUi();
