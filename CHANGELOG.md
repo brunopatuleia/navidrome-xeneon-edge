@@ -2,6 +2,11 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.1] — 2026-12-26
+### Added
+- **Experimental Portrait Mode (`720×2560`)**: Added responsive `@media (orientation: portrait)` CSS that stacks Now Playing, Queue/Playlists/Library/Search, and Lyrics/Visualizer/Related vertically on portrait displays *(untested on physical portrait hardware)*.
+- Updated README hero screenshot to showcase the Real Audio Waveform seek bar, Natural Queue Order, Library tab, and Winamp Osc visualizer.
+
 ## [v2.9.0] — 2026-12-26
 ### Added
 - **Windows Desktop Mode (`NavidromeEdge.exe`)**: Added a native borderless fullscreen Windows WebView2 app (`desktop/`) built automatically via GitHub Actions on every release—auto-detects your `2560×720` XENEON EDGE display, runs at full 60fps with zero title bar or taskbar, includes a system tray menu (**Display selector**, **Always on Top**, **Reload**, **Exit**), and never interrupts playback when switching iCUE modes.

@@ -1659,3 +1659,82 @@ input {
     font-size: 21px;
   }
 }
+
+/* PORTRAIT ORIENTATION (720x2560 experimental stacked 3-section layout) */
+@media (orientation: portrait) {
+  .nd-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .left-panel {
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .now-top {
+    flex: 0 0 auto;
+    gap: 14px;
+  }
+
+  .art-wrap {
+    height: 180px;
+    width: 180px;
+  }
+
+  .song-title {
+    font-size: clamp(22px, 4.2vw, 30px);
+  }
+
+  .song-artist {
+    font-size: clamp(16px, 2.8vw, 21px);
+  }
+
+  .transport-group {
+    gap: 6px;
+  }
+
+  .ctrl-btn {
+    height: 52px;
+    font-size: 13px;
+    padding: 0 6px;
+  }
+
+  .ctrl-play {
+    min-width: 66px;
+  }
+
+  .bar-top {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .tab-btn {
+    height: 38px;
+    padding: 0 11px;
+    font-size: 14px;
+  }
+
+  .t-row {
+    grid-template-columns: 28px 24px minmax(90px, 1fr) 48px auto 30px;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+}
+
+@media (orientation: portrait) and (min-height: 1500px) {
+  .nd-shell {
+    grid-template-rows: auto 1.25fr 1fr;
+  }
+
+  .xl-panel {
+    display: flex;
+  }
+
+  .tab-lyrics-compact {
+    display: none;
+  }
+}
