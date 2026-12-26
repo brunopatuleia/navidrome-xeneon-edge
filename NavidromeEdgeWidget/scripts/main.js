@@ -150,7 +150,7 @@
   };
 
   var starBtns = Array.prototype.slice.call(document.querySelectorAll(".stars-strip .star-btn"));
-  var tabBtns = Array.prototype.slice.call(document.querySelectorAll(".tab-group .tab-btn"));
+  var tabBtns = Array.prototype.slice.call(document.querySelectorAll(".right-panel .tab-group .tab-btn"));
   var xlModeBtns = Array.prototype.slice.call(document.querySelectorAll(".xl-mode-btn"));
   var vizChipBtns = Array.prototype.slice.call(document.querySelectorAll(".viz-chip"));
   var VIZ_ORDER = ["winamp", "winamp-osc", "fire", "bars", "mirror", "wave", "radial", "milkdrop", "matrix", "starfield"];
@@ -1764,7 +1764,11 @@
   }
 
   function updateSongField(songId, field, value) {
-    [state.queue, state.searchSongs].forEach(function (list) {
+    var lists = [state.queue, state.searchSongs];
+    if (state.drillAlbum && Array.isArray(state.drillAlbum.tracks)) {
+      lists.push(state.drillAlbum.tracks);
+    }
+    lists.forEach(function (list) {
       for (var i = 0; i < list.length; i++) {
         if (list[i].id === songId) list[i][field] = value;
       }
@@ -2363,6 +2367,7 @@
   }
 
   function switchTab(tab) {
+    if (!tab) return;
     state.activeTab = tab;
     tabBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.tab === tab); });
     renderRightView();
