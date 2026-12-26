@@ -1,6 +1,9 @@
 # Navidrome Edge — Corsair XENEON EDGE iCUE Widget
 
-A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for the **Corsair XENEON EDGE** (`2560×720`) that streams directly from any **Navidrome / Subsonic** server.
+A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** and **Windows Desktop Mode app** for the **Corsair XENEON EDGE** (`2560×720`) that streams directly from any **Navidrome / Subsonic** server.
+
+> [!NOTE]
+> **Landscape Only:** Navidrome Edge is designed for **landscape orientation (`2560×720`)** and is not currently supported or optimized for portrait mode (`720×2560`).
 
 ![Navidrome Edge — XL 3-Column Layout with Synced Lyrics & AudioMuse Radio](docs/screenshots/xl-synced-lyrics.jpg)
 
