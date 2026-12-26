@@ -1329,6 +1329,39 @@ input {
   font-size: 16px;
 }
 
+.nd-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.85fr;
+  gap: 10px;
+}
+
+.nd-field input[type="color"] {
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.theme-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.theme-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  padding: 0;
+}
+
+.theme-swatch.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+  transform: scale(1.08);
+}
+
 .nd-form-foot {
   display: flex;
   align-items: center;

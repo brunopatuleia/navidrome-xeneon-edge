@@ -1,0 +1,254 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace NavidromeEdgeDesktop
+{
+    internal static class Program
+    {
+        [STAThread]
+        private static void Main()
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new EdgePlayerForm());
+        }
+    }
+
+    internal sealed class EdgePlayerForm : Form
+    {
+        private readonly WebView2 _webView;
+        private readonly NotifyIcon _trayIcon;
+        private readonly string _settingsPath;
+        private readonly string _userDataDir;
+        private readonly string _widgetDir;
+        private string _preferredDevice;
+        private bool _alwaysOnTop;
+
+        public EdgePlayerForm()
+        {
+            var appData = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NavidromeEdge"
+            );
+            Directory.CreateDirectory(appData);
+            _settingsPath = Path.Combine(appData, "desktop.ini");
+            _userDataDir = Path.Combine(appData, "WebView2");
+            _widgetDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "widget");
+
+            LoadPreferences();
+
+            Text = "Navidrome Edge";
+            BackColor = Color.FromArgb(8, 10, 16);
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            KeyPreview = true;
+            TopMost = _alwaysOnTop;
+
+            _webView = new WebView2
+            {
+                Dock = DockStyle.Fill,
+                DefaultBackgroundColor = Color.FromArgb(8, 10, 16)
+            };
+            Controls.Add(_webView);
+
+            _trayIcon = new NotifyIcon
+            {
+                Text = "Navidrome Edge (XENEON EDGE)",
+                Icon = SystemIcons.Application,
+                Visible = true,
+                ContextMenuStrip = BuildTrayMenu()
+            };
+            _trayIcon.DoubleClick += (_, __) => BringToFrontAndFocus();
+
+            SnapToTargetMonitor();
+
+            KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Keys.F5) _webView.Reload();
+                else if (e.KeyCode == Keys.Escape && e.Shift) Close();
+            };
+
+            Load += async (_, __) => await InitWebViewAsync();
+            FormClosing += (_, __) =>
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+            };
+        }
+
+        private async Task InitWebViewAsync()
+        {
+            try
+            {
+                if (!Directory.Exists(_widgetDir) || !File.Exists(Path.Combine(_widgetDir, "index.html")))
+                {
+                    MessageBox.Show(
+                        "Widget files were not found in:\n" + _widgetDir,
+                        "Navidrome Edge",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error
+                    );
+                    Close();
+                    return;
+                }
+
+                var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+                var env = await CoreWebView2Environment.CreateAsync(null, _userDataDir, options);
+                await _webView.EnsureCoreWebView2Async(env);
+
+                _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+                _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                _webView.CoreWebView2.Settings.IsZoomControlEnabled = false;
+
+                _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                    "navidrome.edge",
+                    _widgetDir,
+                    CoreWebView2HostResourceAccessKind.Allow
+                );
+
+                _webView.CoreWebView2.Navigate("https://navidrome.edge/index.html");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "WebView2 initialization failed. Make sure Microsoft Edge WebView2 Runtime is installed.\n\n" + ex.Message,
+                    "Navidrome Edge",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+                Close();
+            }
+        }
+
+        private Screen PickTargetScreen()
+        {
+            var screens = Screen.AllScreens;
+            if (!string.IsNullOrEmpty(_preferredDevice))
+            {
+                var saved = screens.FirstOrDefault(s => string.Equals(s.DeviceName, _preferredDevice, StringComparison.OrdinalIgnoreCase));
+                if (saved != null) return saved;
+            }
+
+            // 1. Exact Corsair XENEON EDGE 2560x720 (or portrait 720x2560)
+            var edge = screens.FirstOrDefault(s =>
+                (s.Bounds.Width == 2560 && s.Bounds.Height == 720) ||
+                (s.Bounds.Width == 720 && s.Bounds.Height == 2560)
+            );
+            if (edge != null) return edge;
+
+            // 2. Ultra-wide secondary touch monitor (aspect >= 2.8)
+            var ultrawide = screens.FirstOrDefault(s =>
+                !s.Primary && s.Bounds.Height > 0 && ((double)s.Bounds.Width / s.Bounds.Height) >= 2.8
+            );
+            if (ultrawide != null) return ultrawide;
+
+            // 3. Any non-primary monitor, else primary
+            return screens.FirstOrDefault(s => !s.Primary) ?? Screen.PrimaryScreen;
+        }
+
+        private void SnapToTargetMonitor()
+        {
+            var target = PickTargetScreen();
+            Bounds = target.Bounds;
+        }
+
+        private void BringToFrontAndFocus()
+        {
+            SnapToTargetMonitor();
+            Activate();
+            BringToFront();
+        }
+
+        private ContextMenuStrip BuildTrayMenu()
+        {
+            var menu = new ContextMenuStrip();
+            menu.Opening += (_, __) => RebuildMenuItems(menu);
+            RebuildMenuItems(menu);
+            return menu;
+        }
+
+        private void RebuildMenuItems(ContextMenuStrip menu)
+        {
+            menu.Items.Clear();
+
+            var displayMenu = new ToolStripMenuItem("Display");
+            var current = PickTargetScreen();
+            int idx = 1;
+            foreach (var s in Screen.AllScreens)
+            {
+                var scr = s;
+                var label = $"Display {idx}: {scr.Bounds.Width}x{scr.Bounds.Height}" +
+                            (scr.Bounds.Width == 2560 && scr.Bounds.Height == 720 ? " (XENEON EDGE)" : "") +
+                            (scr.Primary ? " [Primary]" : "");
+                var item = new ToolStripMenuItem(label)
+                {
+                    Checked = string.Equals(scr.DeviceName, current.DeviceName, StringComparison.OrdinalIgnoreCase)
+                };
+                item.Click += (_, __) =>
+                {
+                    _preferredDevice = scr.DeviceName;
+                    SavePreferences();
+                    SnapToTargetMonitor();
+                };
+                displayMenu.DropDownItems.Add(item);
+                idx++;
+            }
+            menu.Items.Add(displayMenu);
+
+            var topItem = new ToolStripMenuItem("Always on Top") { Checked = _alwaysOnTop };
+            topItem.Click += (_, __) =>
+            {
+                _alwaysOnTop = !_alwaysOnTop;
+                TopMost = _alwaysOnTop;
+                SavePreferences();
+            };
+            menu.Items.Add(topItem);
+
+            var reloadItem = new ToolStripMenuItem("Reload (F5)");
+            reloadItem.Click += (_, __) => _webView.Reload();
+            menu.Items.Add(reloadItem);
+
+            menu.Items.Add(new ToolStripSeparator());
+
+            var exitItem = new ToolStripMenuItem("Exit");
+            exitItem.Click += (_, __) => Close();
+            menu.Items.Add(exitItem);
+        }
+
+        private void LoadPreferences()
+        {
+            try
+            {
+                if (!File.Exists(_settingsPath)) return;
+                foreach (var line in File.ReadAllLines(_settingsPath))
+                {
+                    var parts = line.Split(new[] { '=' }, 2);
+                    if (parts.Length != 2) continue;
+                    if (parts[0] == "device") _preferredDevice = parts[1].Trim();
+                    else if (parts[0] == "topmost") _alwaysOnTop = parts[1].Trim() == "1";
+                }
+            }
+            catch { }
+        }
+
+        private void SavePreferences()
+        {
+            try
+            {
+                File.WriteAllLines(_settingsPath, new[]
+                {
+                    "device=" + (_preferredDevice ?? ""),
+                    "topmost=" + (_alwaysOnTop ? "1" : "0")
+                });
+            }
+            catch { }
+        }
+    }
+}

@@ -38,12 +38,22 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for th
 ---
 
 ## Installation (Pre-Built Release)
-1. Download the latest **`navidrome-edge.icuewidget`** from the [GitHub Releases](https://github.com/brunopatuleia/navidrome-xeneon-edge/releases) page.
-2. Open **Corsair iCUE** → select **XENEON EDGE → Widgets** → click **`+`** (*Import Widget*) and select `navidrome-edge.icuewidget`.
+
+### Option A — Corsair iCUE Widget Mode (`.icuewidget`)
+1. Download the latest **`navidrome-edge_*.icuewidget`** from the [GitHub Releases](https://github.com/brunopatuleia/navidrome-xeneon-edge/releases) page.
+2. Open **Corsair iCUE** → select **XENEON EDGE → Widgets** → click **`+`** (*Import Widget*) and select the `.icuewidget` file.
 3. Approve the **Speaker** and **URL** permissions when prompted.
 4. Set the widget size to **`XL`** (full `2560×720`) or **`M`** / **`L`**.
 5. Enter your **Navidrome URL** (e.g. `http://192.168.1.x:4533` or `https://music.example.com`), **Username**, and **Password** either in iCUE's widget settings panel or by tapping the **Navidrome** button inside the widget.
    - Authentication uses salted MD5 Subsonic tokens (`u`, `t`, `s`, `v=1.16.1`).
+
+### Option B — Windows Desktop Mode (Borderless Fullscreen App, No iCUE Required)
+Prefer using your XENEON EDGE as a standard Windows extended display (`2560×720`) at 60fps without iCUE interruptions?
+1. Download **`NavidromeEdge-Desktop-win-x64_v*.zip`** from the [GitHub Releases](https://github.com/brunopatuleia/navidrome-xeneon-edge/releases) page and extract it anywhere.
+2. Run **`NavidromeEdge.exe`** — it automatically detects your `2560×720` XENEON EDGE display and opens completely borderless fullscreen (no title bar, no taskbar).
+3. Tap **Navidrome** in the top bar to enter your server URL, login, theme color, artist gap, and crossfade.
+4. Right-click the **Navidrome Edge** system tray icon anytime to switch monitors, toggle **Always on Top**, reload (`F5`), or exit.
+   - Uses Windows 10/11's built-in `.NET Framework 4.8` and `Microsoft Edge WebView2` (< 1 MB download, zero extra runtime required).
 
 ---
 

@@ -2,6 +2,11 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.0] — 2026-12-26
+### Added
+- **Windows Desktop Mode (`NavidromeEdge.exe`)**: Added a native borderless fullscreen Windows WebView2 app (`desktop/`) built automatically via GitHub Actions on every release—auto-detects your `2560×720` XENEON EDGE display, runs at full 60fps with zero title bar or taskbar, includes a system tray menu (**Display selector**, **Always on Top**, **Reload**, **Exit**), and never interrupts playback when switching iCUE modes.
+- **In-App Theme Color & Settings**: Added 8 one-tap theme color swatches + custom color picker, **Min Artist Gap**, and **Crossfade (sec)** directly inside the Navidrome settings modal (works in both iCUE Widget Mode and Windows Desktop Mode with live waveform/accent preview).
+
 ## [v2.8.0] — 2026-12-26
 ### Added
 - **Real Audio Waveform Seek Bar**: Replaced the flat progress bar with a mirrored Symfonium/Plexamp-style audio waveform seek bar decoded directly from the playing track (via lightweight 64kbps transcoded stream + Web Audio `decodeAudioData`, with instant organic fallback and 50-track in-memory cache). Tap or drag anywhere along the waveform to seek.

@@ -159,6 +159,9 @@
     inpNdUrl: $("inp-nd-url"),
     inpNdUser: $("inp-nd-user"),
     inpNdPass: $("inp-nd-pass"),
+    inpArtistGap: $("inp-artist-gap"),
+    inpCrossfade: $("inp-crossfade"),
+    inpAccent: $("inp-accent"),
     ndErrMsg: $("nd-err-msg"),
     toast: $("toast")
   };
@@ -3108,6 +3111,12 @@
     els.inpNdUrl.value = config.navidromeUrl || "http://localhost:4533";
     els.inpNdUser.value = config.navidromeUser || "";
     els.inpNdPass.value = config.navidromePass || "";
+    if (els.inpArtistGap) els.inpArtistGap.value = String(config.minArtistGap != null ? config.minArtistGap : 5);
+    if (els.inpCrossfade) els.inpCrossfade.value = String(config.crossfadeSec != null ? config.crossfadeSec : 3);
+    if (els.inpAccent) els.inpAccent.value = config.accentColor || "#f97316";
+    Array.prototype.slice.call(document.querySelectorAll(".theme-swatch")).forEach(function (sw) {
+      sw.classList.toggle("active", (sw.dataset.color || "").toLowerCase() === (config.accentColor || "").toLowerCase());
+    });
     els.ndErrMsg.textContent = state.ndError || "";
     els.ndModal.hidden = false;
   }
@@ -3281,10 +3290,42 @@
       config.navidromeUrl = els.inpNdUrl.value.trim() || "http://localhost:4533";
       config.navidromeUser = els.inpNdUser.value.trim();
       config.navidromePass = els.inpNdPass.value;
+      if (els.inpArtistGap) config.minArtistGap = Math.max(0, Math.min(10, Number(els.inpArtistGap.value) || 0));
+      if (els.inpCrossfade) config.crossfadeSec = Math.max(0, Math.min(8, Number(els.inpCrossfade.value) || 0));
+      if (els.inpAccent && els.inpAccent.value) config.accentColor = els.inpAccent.value;
       saveLocal();
+      applyTheme();
+      drawWaveform(state.waveformProgress);
       els.ndModal.hidden = true;
       connectNavidrome();
     });
+
+    // Live theme color swatches & custom color picker
+    Array.prototype.slice.call(document.querySelectorAll(".theme-swatch")).forEach(function (sw) {
+      sw.addEventListener("click", function () {
+        var col = sw.dataset.color;
+        if (!col) return;
+        config.accentColor = col;
+        if (els.inpAccent) els.inpAccent.value = col;
+        Array.prototype.slice.call(document.querySelectorAll(".theme-swatch")).forEach(function (x) {
+          x.classList.toggle("active", x === sw);
+        });
+        saveLocal();
+        applyTheme();
+        drawWaveform(state.waveformProgress);
+      });
+    });
+    if (els.inpAccent) {
+      els.inpAccent.addEventListener("input", function () {
+        config.accentColor = els.inpAccent.value;
+        Array.prototype.slice.call(document.querySelectorAll(".theme-swatch")).forEach(function (x) {
+          x.classList.toggle("active", (x.dataset.color || "").toLowerCase() === (config.accentColor || "").toLowerCase());
+        });
+        saveLocal();
+        applyTheme();
+        drawWaveform(state.waveformProgress);
+      });
+    }
 
     // Sleep modal
     els.btnSleep.addEventListener("click", function () {

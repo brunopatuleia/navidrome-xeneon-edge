@@ -252,6 +252,33 @@
             <span>Password</span>
             <input id="inp-nd-pass" type="password" placeholder="Navidrome password" autocomplete="off" />
           </label>
+          <div class="nd-field-row">
+            <label class="nd-field">
+              <span>Artist Gap (songs)</span>
+              <input id="inp-artist-gap" type="number" min="0" max="10" value="5" />
+            </label>
+            <label class="nd-field">
+              <span>Crossfade (sec)</span>
+              <input id="inp-crossfade" type="number" min="0" max="8" value="3" />
+            </label>
+            <label class="nd-field">
+              <span>Custom Color</span>
+              <input id="inp-accent" type="color" value="#f97316" />
+            </label>
+          </div>
+          <div class="nd-field">
+            <span>Theme Color</span>
+            <div class="theme-swatches" role="group" aria-label="Theme color presets">
+              <button type="button" class="theme-swatch" data-color="#f97316" style="background:#f97316" title="Orange"></button>
+              <button type="button" class="theme-swatch" data-color="#38bdf8" style="background:#38bdf8" title="Cyan"></button>
+              <button type="button" class="theme-swatch" data-color="#34d399" style="background:#34d399" title="Emerald"></button>
+              <button type="button" class="theme-swatch" data-color="#a855f7" style="background:#a855f7" title="Violet"></button>
+              <button type="button" class="theme-swatch" data-color="#fb7185" style="background:#fb7185" title="Rose"></button>
+              <button type="button" class="theme-swatch" data-color="#fbbf24" style="background:#fbbf24" title="Gold"></button>
+              <button type="button" class="theme-swatch" data-color="#ef4444" style="background:#ef4444" title="Crimson"></button>
+              <button type="button" class="theme-swatch" data-color="#e2e8f0" style="background:#e2e8f0" title="Silver"></button>
+            </div>
+          </div>
           <div class="nd-form-foot">
             <span id="nd-err-msg" class="nd-err-msg"></span>
             <button type="submit" class="m-btn primary">Save &amp; Connect</button>
