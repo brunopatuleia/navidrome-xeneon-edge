@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to **Navidrome Edge** are documented here.
+
+## [v2.7.0] — 2026-12-26
+### Added
+- **Library Tab**: Added a dedicated **Library** tab alongside **Queue**, **Playlists**, and **Search** with 5 touch-friendly sections:
+  - **Daily Mixes**: 3 daily-rotating AudioMuse-AI sonic mixes seeded from your favorites and recent/frequent listens, plus **Favorites Mix**, **Top Rated Mix**, and **Discovery Radio**—all honoring your 5-song artist cooldown.
+  - **Recently Added**: Browse your newest Navidrome albums.
+  - **Recently Played**: Jump back into albums you listened to recently.
+  - **Most Played**: Your most-spun albums.
+  - **Favorites**: Favorite albums and tracks with a 1-tap **Play Favorites** button.
+- **In-Place Album Drill-Down**: Tapping any album in Library opens its full tracklist with `← Back`, **Play Album**, and **Album Radio**.
+
+## [v2.6.2] — 2026-12-26
+### Changed
+- **Natural Queue Order (`1 → N`)**: Queue tracks stay in their natural order so upcoming tracks sit directly below the playing track and you can scroll up to view previous tracks.
+- **Smart Auto-Scroll**: Automatically scrolls the playing track to the top on track change and when opening Queue, while preserving scroll position when rating, favoriting, or reordering.
+- **Drag & Drop**: Allowed dropping reordered tracks directly above or below the currently playing track.
+
+## [v2.6.1] — 2026-12-26
+### Fixed
+- Fixed a bug where clicking **Lyrics**, **Visualizer**, or **Related** in the 3rd XL panel cleared `state.activeTab`, freezing Queue highlight and star/heart UI updates until clicking the Queue tab again.
+- Synced live star/heart updates with album drill-down tracklists.
+
+## [v2.6.0] — 2026-12-25
+### Added
+- **Dual-Deck Crossfade (`0–8s`, default `3s`)**: Equal-power crossfade between tracks routed into the shared Web Audio visualizer.
+- **Tap Artist / Album Quick-Jump**: Tap the Artist or Album on Now Playing to jump straight to their catalog or album tracklist.
+
+## [v2.5.0] — 2026-12-25
+### Added
+- **Related Tracks Tab**: Added a **Related** tab beside **Lyrics** and **Visualizer** in `XL` mode showing 25 AudioMuse-AI similar tracks for the playing song with 1-tap play or `+` queue next.
+
+## [v2.4.0] — 2026-12-25
+### Changed
+- Anchored synced lyrics scrolling so **3 past lines** stay visible above the active line, followed by upcoming lines below.
+
+## [v2.3.x] — 2026-12-25
+### Added
+- **10 Winamp / MilkDrop Visualizers**: `Winamp` (authentic 20-band `viscolor.txt` LED analyzer with CRT dot grid and gravity-falling peak caps), `Winamp Osc`, `Fire`, `Bars`, `Mirror`, `Wave`, `Radial`, `MilkDrop`, `Matrix`, and `Starfield`.
+- Transparent monochrome custom iCUE selector icon (`resources/icon.svg`).
+- Removed the redundant mini visualizer from the Now Playing panel; Artist/Track Radio now starts with the picked song or artist.
+
+## [v2.2.0] — 2026-12-25
+### Added
+- **XL 3-Column Layout**: Dedicated 3rd panel for **Synced Lyrics** (`getLyricsBySongId.view` + `lrclib.net` fallback, tap-to-seek) and **Real-Time Web Audio Visualizer**, collapsing cleanly into a `Lyrics` tab on `L`/`M` sizes.
+
+## [v2.1.0] — 2026-12-25
+### Added
+- **AudioMuse-AI Sonic Radio (`∞ Radio`)**: Now Playing Radio, Search Artist/Album/Track Radio, and Infinite Radio auto-append.
+- **5-Song Artist Cooldown (`Min Artist Gap`)**: Greedy artist-spacing algorithm across Radio, Infinite Radio, Playlists, and Shuffle.
+- **Exact Playback Resume**: Saves queue, track, and exact seek position across iCUE Widget ↔ Desktop mode switches.
+
+## [v2.0.0] — 2026-12-25
+### Added
+- Direct Navidrome Subsonic `<audio>` streaming (`stream.view`) with salted MD5 auth and automatic scrobbling (`scrobble.view`), independent of browser/SMTC conflicts.
+- Playlists tab, Search tab, drag-to-reorder Queue (`savePlayQueue.view`), 1–5★ ratings, ♥ favorites, and Sleep Timer (`15m–2h` with 30s volume fade + Pause at End of Track).

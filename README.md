@@ -30,8 +30,8 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** for th
 - **5-Song Artist Cooldown**: Configurable minimum artist gap (`0–10`, default `5`) across Radio mixes, Playlists/Smart Playlists, Infinite Radio, and Shuffle so the same artist never repeats back-to-back.
 - **Now Playing & Real Seek Bar**: High-res cover art, codec/bitrate badge, live elapsed/remaining seek bar, shuffle/repeat, and automatic Navidrome scrobbling (`scrobble.view`).
 - **1–5 ★ Ratings & ♥ Favorites**: Rate and favorite both the currently playing track and any track in your queue or search results, synced straight to Navidrome.
-- **Live Touch & Mouse Drag-to-Reorder Queue**: Pinned sticky highlight for the playing track, track duration displayed before ratings, drag handles (`⋮⋮`) to reorder tracks with mouse or touch, and server queue sync (`savePlayQueue.view`).
-- **Built-in Playlists & Search**: Browse and launch your Navidrome playlists or search tracks directly from the XENEON EDGE touchscreen.
+- **Live Touch & Mouse Drag-to-Reorder Queue**: Natural `1 → N` queue order auto-scrolled to the playing track (scroll up for previous tracks, down for upcoming), emerald highlight for the playing track, track duration before ratings, drag handles (`⋮⋮`) to reorder with mouse or touch, and server queue sync (`savePlayQueue.view`).
+- **Built-in Library, Playlists & Search**: Browse **Daily Mixes** (3 daily AudioMuse-AI mixes + Favorites Mix + Top Rated Mix + Discovery Radio), **Recently Added**, **Recently Played**, **Most Played**, **Favorites**, **Playlists**, and instant **Search** directly from the XENEON EDGE touchscreen.
 - **Sleep Timer**: `15m` / `30m` / `45m` / `60m` / `90m` / `2h` countdown presets with optional **30-second smooth volume fade-out** (and automatic volume restore), plus an exact **Pause at End of Current Track** mode.
 - **Anti-Flicker CSS**: Tuned specifically for iCUE's `QtWebEngine` compositor without live `backdrop-filter` flicker.
 
@@ -83,6 +83,9 @@ This generates `navidrome-edge.icuewidget` in the repository root.
 - **Claude (Anthropic)** — Debugging, headless runtime verification, and sleep timer / sticky tracklist refinements
 
 ---
+
+## Changelog
+See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 ## License
 MIT License — see [LICENSE](LICENSE).
