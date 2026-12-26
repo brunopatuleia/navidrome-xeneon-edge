@@ -16,9 +16,25 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\NavidromeEdgeWidget\**\*">
-      <Link>widget\%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
+    <EmbeddedResource Include="..\NavidromeEdgeWidget\**\*">
+      <LogicalName>widget/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
+
+  <Target Name="EmbedWebView2Binaries" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_WvCore Include="@(ReferencePath)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Core'" />
+      <_WvWinForms Include="@(ReferencePath)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+      <_WvLoader Include="@(None);@(Content)" Condition="'%(Filename)%(Extension)' == 'WebView2Loader.dll' And $([System.String]::Copy('%(FullPath)').Contains('win-x64'))" />
+      <EmbeddedResource Include="@(_WvCore)">
+        <LogicalName>bin/Microsoft.Web.WebView2.Core.dll</LogicalName>
+      </EmbeddedResource>
+      <EmbeddedResource Include="@(_WvWinForms)">
+        <LogicalName>bin/Microsoft.Web.WebView2.WinForms.dll</LogicalName>
+      </EmbeddedResource>
+      <EmbeddedResource Include="@(_WvLoader)">
+        <LogicalName>bin/WebView2Loader.dll</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
 </Project>

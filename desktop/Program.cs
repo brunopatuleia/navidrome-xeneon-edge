@@ -2,6 +2,8 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -11,12 +13,79 @@ namespace NavidromeEdgeDesktop
 {
     internal static class Program
     {
+        private static string _runtimeBinDir;
+
         [STAThread]
         private static void Main()
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new EdgePlayerForm());
+
+            var appData = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NavidromeEdge"
+            );
+            _runtimeBinDir = Path.Combine(appData, "bin");
+            var widgetDir = Path.Combine(appData, "widget");
+
+            ExtractEmbeddedAssets(_runtimeBinDir, widgetDir);
+
+            AppDomain.CurrentDomain.AssemblyResolve += (_, args) =>
+            {
+                var name = new AssemblyName(args.Name).Name + ".dll";
+                var candidate = Path.Combine(_runtimeBinDir, name);
+                return File.Exists(candidate) ? Assembly.LoadFrom(candidate) : null;
+            };
+
+            RunPlayer(appData, widgetDir);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RunPlayer(string appData, string widgetDir)
+        {
+            Application.Run(new EdgePlayerForm(appData, widgetDir));
+        }
+
+        private static void ExtractEmbeddedAssets(string binDir, string widgetDir)
+        {
+            Directory.CreateDirectory(binDir);
+            Directory.CreateDirectory(widgetDir);
+
+            var asm = Assembly.GetExecutingAssembly();
+            foreach (var resName in asm.GetManifestResourceNames())
+            {
+                string targetPath = null;
+                if (resName.StartsWith("bin/", StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = resName.Substring(4).Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+                    targetPath = Path.Combine(binDir, rel);
+                }
+                else if (resName.StartsWith("widget/", StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = resName.Substring(7).Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+                    targetPath = Path.Combine(widgetDir, rel);
+                }
+                if (targetPath == null) continue;
+
+                var parent = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+
+                using (var src = asm.GetManifestResourceStream(resName))
+                {
+                    if (src == null) continue;
+                    try
+                    {
+                        using (var dst = File.Create(targetPath))
+                        {
+                            src.CopyTo(dst);
+                        }
+                    }
+                    catch (IOException)
+                    {
+                        // File already in use by running instance; skip overwrite
+                    }
+                }
+            }
         }
     }
 
@@ -30,16 +99,11 @@ namespace NavidromeEdgeDesktop
         private string _preferredDevice;
         private bool _alwaysOnTop;
 
-        public EdgePlayerForm()
+        public EdgePlayerForm(string appData, string widgetDir)
         {
-            var appData = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NavidromeEdge"
-            );
-            Directory.CreateDirectory(appData);
             _settingsPath = Path.Combine(appData, "desktop.ini");
             _userDataDir = Path.Combine(appData, "WebView2");
-            _widgetDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "widget");
+            _widgetDir = widgetDir;
 
             LoadPreferences();
 
@@ -90,7 +154,7 @@ namespace NavidromeEdgeDesktop
                 if (!Directory.Exists(_widgetDir) || !File.Exists(Path.Combine(_widgetDir, "index.html")))
                 {
                     MessageBox.Show(
-                        "Widget files were not found in:\n" + _widgetDir,
+                        "Widget files could not be extracted to:\n" + _widgetDir,
                         "Navidrome Edge",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
