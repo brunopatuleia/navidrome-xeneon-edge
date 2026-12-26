@@ -805,7 +805,7 @@
     renderProgressBar();
     loadLyricsForSong(song);
     loadRelatedForSong(song);
-    if (state.activeTab === "queue") renderRightView();
+    if (state.activeTab === "queue") renderRightView({ scrollToCurrent: true });
     saveQueueToServer();
     savePlaybackSnapshot(true);
     maybeAppendInfiniteRadio();
@@ -864,7 +864,7 @@
     renderProgressBar();
     loadLyricsForSong(song);
     loadRelatedForSong(song);
-    if (state.activeTab === "queue") renderRightView();
+    if (state.activeTab === "queue") renderRightView({ scrollToCurrent: true });
     saveQueueToServer();
     savePlaybackSnapshot(true);
     maybeAppendInfiniteRadio();
@@ -1883,7 +1883,7 @@
     }
   }
 
-  function renderRightView() {
+  function renderRightView(opts) {
     els.searchSubbar.hidden = state.activeTab !== "search";
 
     if (!config.navidromeUser || !config.navidromePass) {
@@ -1924,7 +1924,7 @@
       els.trackList.hidden = false;
       els.cardGrid.hidden = true;
       els.lyricsTabView.hidden = true;
-      renderQueueRows();
+      renderQueueRows(Boolean(opts && opts.scrollToCurrent));
     } else if (state.activeTab === "playlists") {
       els.trackList.hidden = true;
       els.cardGrid.hidden = false;
@@ -1944,24 +1944,31 @@
     }
   }
 
-  function renderQueueRows() {
+  function renderQueueRows(scrollToCurrent) {
+    var prevScroll = els.trackViewport ? els.trackViewport.scrollTop : 0;
     els.trackList.innerHTML = "";
     if (state.queue.length === 0) {
       els.trackList.innerHTML = '<div class="empty-box"><h3>Queue is Empty</h3><p>Tap <strong>Playlists</strong> or <strong>Search</strong> above to play or start an AudioMuse Radio.</p></div>';
       return;
     }
 
-    var ordered = [];
-    for (var i = 0; i < state.queue.length; i++) {
-      if (i === state.currentIndex) ordered.unshift({ t: state.queue[i], idx: i });
-      else ordered.push({ t: state.queue[i], idx: i });
-    }
-
     var frag = document.createDocumentFragment();
-    ordered.forEach(function (entry) {
-      frag.appendChild(buildTrackRow(entry.t, entry.idx, true));
-    });
+    var currentRow = null;
+    for (var i = 0; i < state.queue.length; i++) {
+      var row = buildTrackRow(state.queue[i], i, true);
+      if (i === state.currentIndex) currentRow = row;
+      frag.appendChild(row);
+    }
     els.trackList.appendChild(frag);
+
+    if (els.trackViewport) {
+      if (scrollToCurrent && currentRow) {
+        var targetTop = Math.max(0, currentRow.offsetTop - 8);
+        els.trackViewport.scrollTop = targetTop;
+      } else {
+        els.trackViewport.scrollTop = prevScroll;
+      }
+    }
   }
 
   function runSearch(query) {
@@ -2289,7 +2296,7 @@
         if (e.clientY < vpRect.top + 42) els.trackViewport.scrollTop -= 12;
         else if (e.clientY > vpRect.bottom - 42) els.trackViewport.scrollTop += 12;
 
-        var rows = els.trackList.querySelectorAll(".t-row:not(.current):not(.dragging)");
+        var rows = els.trackList.querySelectorAll(".t-row:not(.dragging)");
         targetRow = null;
         for (var i = 0; i < rows.length; i++) {
           var r = rows[i];
@@ -2370,7 +2377,7 @@
     if (!tab) return;
     state.activeTab = tab;
     tabBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.tab === tab); });
-    renderRightView();
+    renderRightView({ scrollToCurrent: tab === "queue" });
     if (tab === "search") setTimeout(function () { els.searchInput.focus(); }, 60);
   }
 
