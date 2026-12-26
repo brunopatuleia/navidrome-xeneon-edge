@@ -28,12 +28,15 @@
       <_WvLoader Include="@(None);@(Content)" Condition="'%(Filename)%(Extension)' == 'WebView2Loader.dll' And $([System.String]::Copy('%(FullPath)').Contains('win-x64'))" />
       <EmbeddedResource Include="@(_WvCore)">
         <LogicalName>bin/Microsoft.Web.WebView2.Core.dll</LogicalName>
+        <CopyToOutputDirectory>Never</CopyToOutputDirectory>
       </EmbeddedResource>
       <EmbeddedResource Include="@(_WvWinForms)">
         <LogicalName>bin/Microsoft.Web.WebView2.WinForms.dll</LogicalName>
+        <CopyToOutputDirectory>Never</CopyToOutputDirectory>
       </EmbeddedResource>
       <EmbeddedResource Include="@(_WvLoader)">
         <LogicalName>bin/WebView2Loader.dll</LogicalName>
+        <CopyToOutputDirectory>Never</CopyToOutputDirectory>
       </EmbeddedResource>
     </ItemGroup>
   </Target>
