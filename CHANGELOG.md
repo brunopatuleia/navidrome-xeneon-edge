@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.6] — 2026-12-27
+### Changed
+- **Artist Country Flag**: Moved the artist's country of origin right before the artist name as a crisp color flag image (`flagcdn.com`, since Windows doesn't render Unicode flag emojis in color) with the country name on hover.
+
 ## [v2.9.5] — 2026-12-27
 ### Added
 - **Clickable Genre Chips**: Displays the playing track's genres right below the album name on Now Playing; tap any genre chip to browse up to 50 matching Navidrome tracks (`getSongsByGenre.view`) and launch a **Play Genre** mix spaced by your 5-song artist cooldown.

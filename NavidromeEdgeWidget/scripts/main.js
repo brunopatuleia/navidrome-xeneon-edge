@@ -110,7 +110,7 @@
     codecBadge: $("codec-badge"),
     statePill: $("state-pill"),
     yearChip: $("year-chip"),
-    countryChip: $("country-chip"),
+    artistFlag: $("artist-flag"),
     songTitle: $("song-title"),
     songArtist: $("song-artist"),
     songAlbum: $("song-album"),
@@ -1816,7 +1816,7 @@
       els.coverPlaceholder.hidden = false;
       els.ambientBg.style.backgroundImage = "none";
       els.yearChip.hidden = true;
-      if (els.countryChip) els.countryChip.hidden = true;
+      if (els.artistFlag) els.artistFlag.hidden = true;
       if (els.genreChips) { els.genreChips.innerHTML = ""; els.genreChips.hidden = true; }
       els.codecBadge.hidden = true;
       els.btnFav.disabled = true;
@@ -2289,24 +2289,25 @@
   }
 
   function renderCountryChip(entry) {
-    if (!els.countryChip) return;
-    if (!entry || (!entry.name && !entry.code)) {
-      els.countryChip.hidden = true;
+    if (!els.artistFlag) return;
+    if (!entry || !entry.code || entry.code.length !== 2) {
+      els.artistFlag.hidden = true;
       return;
     }
-    var flag = isoToFlag(entry.code);
-    var label = (flag ? (flag + " ") : "") + (entry.name || entry.code);
-    els.countryChip.textContent = label;
-    els.countryChip.hidden = false;
+    var iso = entry.code.toLowerCase();
+    els.artistFlag.src = "https://flagcdn.com/w40/" + iso + ".png";
+    els.artistFlag.alt = entry.name || entry.code;
+    els.artistFlag.title = entry.name || entry.code;
+    els.artistFlag.hidden = false;
   }
 
   function loadArtistCountry(artistName) {
-    if (!els.countryChip) return;
+    if (!els.artistFlag) return;
     var clean = String(artistName || "").trim();
     var key = normalizeArtist(clean);
     if (!key) {
       state.countryArtistKey = null;
-      els.countryChip.hidden = true;
+      els.artistFlag.hidden = true;
       return;
     }
     state.countryArtistKey = key;
@@ -2316,7 +2317,7 @@
       return;
     }
 
-    els.countryChip.hidden = true;
+    els.artistFlag.hidden = true;
     var url = "https://musicbrainz.org/ws/2/artist/?query=artist:" + encodeURIComponent('"' + clean + '"') + "&fmt=json&limit=3";
     fetch(url, { headers: { Accept: "application/json" } })
       .then(function (r) { return r.ok ? r.json() : null; })
