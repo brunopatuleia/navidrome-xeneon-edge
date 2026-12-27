@@ -398,9 +398,13 @@
     return null;
   }
 
+  function normalizeArtist(name) {
+    return String(name || "").toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ").trim();
+  }
+
   function normArtist(song) {
     var raw = (song && (song.artist || song.albumArtist)) || "";
-    return raw.toLowerCase().replace(/^the\s+/, "").trim();
+    return normalizeArtist(raw);
   }
 
   function recordPlayedArtist(song) {
@@ -2169,9 +2173,9 @@
       els.yearChip.hidden = true;
     }
 
-    renderGenreChips(song);
-    loadArtistCountry(song);
-    loadArtistLinks(song);
+    try { renderGenreChips(song); } catch (e) {}
+    try { loadArtistCountry(song); } catch (e) {}
+    try { loadArtistLinks(song); } catch (e) {}
 
     if (song.suffix || song.bitRate) {
       var parts = [];

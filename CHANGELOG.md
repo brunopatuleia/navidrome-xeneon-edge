@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.11.2] — 2026-12-27
+### Fixed
+- **Critical Runtime Fix (`normalizeArtist`)**: Defined the missing `normalizeArtist()` helper that threw an exception inside `renderNowPlaying()`, which was breaking artist country flags, the `Links` tab, `Lyrics`/`Related` loading, `Daily Mixes` artist seeding, and Now Playing stars/codec/queue highlight updates.
+
 ## [v2.11.1] — 2026-12-27
 ### Added
 - **Random Albums in Library**: Added a **`Random`** chip to the **Library** tab (`getAlbumList2.view?type=random&size=36`)—tap **Random** again anytime to roll a fresh set of 36 random albums.
