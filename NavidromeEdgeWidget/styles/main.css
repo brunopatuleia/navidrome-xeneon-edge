@@ -1504,6 +1504,11 @@ input {
   gap: 6px;
   overflow-x: auto;
   flex-shrink: 0;
+  scrollbar-width: none;
+}
+
+.viz-presets-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .viz-chip {

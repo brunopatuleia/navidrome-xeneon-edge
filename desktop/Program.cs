@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 namespace NavidromeEdgeDesktop
 {
@@ -103,10 +104,7 @@ namespace NavidromeEdgeDesktop
                             src.CopyTo(dst);
                         }
                     }
-                    catch (IOException)
-                    {
-                        // File already in use by running instance; skip overwrite
-                    }
+                    catch (IOException) { }
                 }
             }
         }
@@ -114,6 +112,9 @@ namespace NavidromeEdgeDesktop
 
     internal sealed class EdgePlayerForm : Form
     {
+        private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunValueName = "NavidromeEdge";
+
         private readonly WebView2 _webView;
         private readonly NotifyIcon _trayIcon;
         private readonly string _settingsPath;
@@ -121,6 +122,7 @@ namespace NavidromeEdgeDesktop
         private readonly string _widgetDir;
         private string _preferredDevice;
         private bool _alwaysOnTop;
+        private bool _borderlessFullscreen = true;
 
         public EdgePlayerForm(string appData, string widgetDir)
         {
@@ -130,11 +132,13 @@ namespace NavidromeEdgeDesktop
 
             LoadPreferences();
 
+            var appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+
             Text = "Navidrome Edge";
+            Icon = appIcon;
             BackColor = Color.FromArgb(8, 10, 16);
-            FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
-            ShowInTaskbar = false;
+            ShowInTaskbar = true;
             KeyPreview = true;
             TopMost = _alwaysOnTop;
 
@@ -148,17 +152,18 @@ namespace NavidromeEdgeDesktop
             _trayIcon = new NotifyIcon
             {
                 Text = "Navidrome Edge (XENEON EDGE)",
-                Icon = SystemIcons.Application,
+                Icon = appIcon,
                 Visible = true,
                 ContextMenuStrip = BuildTrayMenu()
             };
-            _trayIcon.DoubleClick += (_, __) => BringToFrontAndFocus();
+            _trayIcon.DoubleClick += (_, __) => ToggleShowMinimize();
 
-            SnapToTargetMonitor();
+            ApplyWindowMode();
 
             KeyDown += (_, e) =>
             {
                 if (e.KeyCode == Keys.F5) _webView.Reload();
+                else if (e.KeyCode == Keys.F11) ToggleFullscreenMode();
                 else if (e.KeyCode == Keys.Escape && e.Shift) Close();
             };
 
@@ -223,34 +228,89 @@ namespace NavidromeEdgeDesktop
                 if (saved != null) return saved;
             }
 
-            // 1. Exact Corsair XENEON EDGE 2560x720 (or portrait 720x2560)
             var edge = screens.FirstOrDefault(s =>
                 (s.Bounds.Width == 2560 && s.Bounds.Height == 720) ||
                 (s.Bounds.Width == 720 && s.Bounds.Height == 2560)
             );
             if (edge != null) return edge;
 
-            // 2. Ultra-wide secondary touch monitor (aspect >= 2.8)
             var ultrawide = screens.FirstOrDefault(s =>
                 !s.Primary && s.Bounds.Height > 0 && ((double)s.Bounds.Width / s.Bounds.Height) >= 2.8
             );
             if (ultrawide != null) return ultrawide;
 
-            // 3. Any non-primary monitor, else primary
             return screens.FirstOrDefault(s => !s.Primary) ?? Screen.PrimaryScreen;
         }
 
-        private void SnapToTargetMonitor()
+        private void ApplyWindowMode()
         {
             var target = PickTargetScreen();
-            Bounds = target.Bounds;
+            if (_borderlessFullscreen)
+            {
+                WindowState = FormWindowState.Normal;
+                FormBorderStyle = FormBorderStyle.None;
+                Bounds = target.Bounds;
+            }
+            else
+            {
+                FormBorderStyle = FormBorderStyle.Sizable;
+                var w = Math.Min(target.WorkingArea.Width - 40, Math.Max(1100, target.WorkingArea.Width - 120));
+                var h = Math.Min(target.WorkingArea.Height - 40, Math.Max(560, target.WorkingArea.Height - 60));
+                Bounds = new Rectangle(
+                    target.WorkingArea.X + (target.WorkingArea.Width - w) / 2,
+                    target.WorkingArea.Y + (target.WorkingArea.Height - h) / 2,
+                    w,
+                    h
+                );
+            }
         }
 
-        private void BringToFrontAndFocus()
+        private void ToggleFullscreenMode()
         {
-            SnapToTargetMonitor();
-            Activate();
-            BringToFront();
+            _borderlessFullscreen = !_borderlessFullscreen;
+            SavePreferences();
+            ApplyWindowMode();
+        }
+
+        private void ToggleShowMinimize()
+        {
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+                ApplyWindowMode();
+                Activate();
+                BringToFront();
+            }
+            else
+            {
+                WindowState = FormWindowState.Minimized;
+            }
+        }
+
+        private static bool IsStartWithWindowsEnabled()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
+                {
+                    return key != null && key.GetValue(RunValueName) != null;
+                }
+            }
+            catch { return false; }
+        }
+
+        private static void SetStartWithWindows(bool enable)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
+                {
+                    if (key == null) return;
+                    if (enable) key.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\"");
+                    else key.DeleteValue(RunValueName, false);
+                }
+            }
+            catch { }
         }
 
         private ContextMenuStrip BuildTrayMenu()
@@ -264,6 +324,14 @@ namespace NavidromeEdgeDesktop
         private void RebuildMenuItems(ContextMenuStrip menu)
         {
             menu.Items.Clear();
+
+            var showItem = new ToolStripMenuItem(WindowState == FormWindowState.Minimized ? "Restore Window" : "Minimize Window");
+            showItem.Click += (_, __) => ToggleShowMinimize();
+            menu.Items.Add(showItem);
+
+            var fsItem = new ToolStripMenuItem("Borderless Fullscreen (F11)") { Checked = _borderlessFullscreen };
+            fsItem.Click += (_, __) => ToggleFullscreenMode();
+            menu.Items.Add(fsItem);
 
             var displayMenu = new ToolStripMenuItem("Display");
             var current = PickTargetScreen();
@@ -282,7 +350,7 @@ namespace NavidromeEdgeDesktop
                 {
                     _preferredDevice = scr.DeviceName;
                     SavePreferences();
-                    SnapToTargetMonitor();
+                    ApplyWindowMode();
                 };
                 displayMenu.DropDownItems.Add(item);
                 idx++;
@@ -297,6 +365,10 @@ namespace NavidromeEdgeDesktop
                 SavePreferences();
             };
             menu.Items.Add(topItem);
+
+            var startupItem = new ToolStripMenuItem("Start with Windows") { Checked = IsStartWithWindowsEnabled() };
+            startupItem.Click += (_, __) => SetStartWithWindows(!IsStartWithWindowsEnabled());
+            menu.Items.Add(startupItem);
 
             var reloadItem = new ToolStripMenuItem("Reload (F5)");
             reloadItem.Click += (_, __) => _webView.Reload();
@@ -320,6 +392,7 @@ namespace NavidromeEdgeDesktop
                     if (parts.Length != 2) continue;
                     if (parts[0] == "device") _preferredDevice = parts[1].Trim();
                     else if (parts[0] == "topmost") _alwaysOnTop = parts[1].Trim() == "1";
+                    else if (parts[0] == "fullscreen") _borderlessFullscreen = parts[1].Trim() != "0";
                 }
             }
             catch { }
@@ -332,7 +405,8 @@ namespace NavidromeEdgeDesktop
                 File.WriteAllLines(_settingsPath, new[]
                 {
                     "device=" + (_preferredDevice ?? ""),
-                    "topmost=" + (_alwaysOnTop ? "1" : "0")
+                    "topmost=" + (_alwaysOnTop ? "1" : "0"),
+                    "fullscreen=" + (_borderlessFullscreen ? "1" : "0")
                 });
             }
             catch { }

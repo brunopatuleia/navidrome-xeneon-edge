@@ -2,6 +2,15 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.3] — 2026-12-27
+### Added
+- **Normal Windows App Experience (`NavidromeEdge_v2.9.3.exe`)**:
+  - Appears on the Windows **Taskbar** and **`Alt+Tab`** switcher with a custom **Navidrome Edge vinyl/equalizer icon** (`desktop/app.ico`).
+  - Toggle between **Borderless Fullscreen** and **Windowed Mode** anytime via **`F11`** or the system tray menu.
+  - Added **Minimize / Restore** and **Start with Windows** toggle to the system tray menu.
+### Fixed
+- Hid the white horizontal scrollbar beneath the visualizer preset bar for a cleaner look in WebView2 / Chromium.
+
 ## [v2.9.2] — 2026-12-26
 ### Fixed
 - **Windows Desktop Mode (`NavidromeEdge.exe`)**:
