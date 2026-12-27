@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.11.0] — 2026-12-27
+### Changed
+- **Unified Artist `Links` Tab**: Consolidated artist links into a single clean **`Links`** tab (`Lyrics | Visualizer | Related | Links`) displaying crisp clickable cards for **Wikipedia**, **Encyclopaedia Metallum (Metal Archives)**, **Official Band Website**, **Bandcamp**, **Last.fm**, and **MusicBrainz** whenever entries exist for the playing artist (with band logo, photo, and short bio).
+
 ## [v2.10.0] — 2026-12-27
 ### Added
 - **Dynamic `Wiki` & `Metallum` Artist Info Tabs**: Added two smart tabs to the right panel (`Lyrics | Visualizer | Related | Wiki | Metallum`) that automatically appear whenever the playing artist has an entry:
