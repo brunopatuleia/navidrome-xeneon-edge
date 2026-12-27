@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.12.0] — 2026-12-27
+### Added
+- **Clickable Country Flag → Artists by Country**: Tap the artist's country flag on Now Playing to browse all artists from that country in your Navidrome library (with 1-tap **Artist Radio** or click to open their catalog, plus progressive library scanning cached locally).
+
 ## [v2.11.2] — 2026-12-27
 ### Fixed
 - **Critical Runtime Fix (`normalizeArtist`)**: Defined the missing `normalizeArtist()` helper that threw an exception inside `renderNowPlaying()`, which was breaking artist country flags, the `Links` tab, `Lyrics`/`Related` loading, `Daily Mixes` artist seeding, and Now Playing stars/codec/queue highlight updates.

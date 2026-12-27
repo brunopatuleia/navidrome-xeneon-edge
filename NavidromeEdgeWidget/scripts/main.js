@@ -64,9 +64,13 @@
     searchSongs: [],
     drillAlbum: null, // { album: obj, tracks: Song[] }
     drillGenre: null, // { genre: string, tracks: Song[] }
+    drillCountry: null, // { code: string, name: string, artists: Artist[], scanning: bool }
     drillReturnTab: "search",
+    allArtists: [],
     countryCache: {}, // normalized artist -> { code, name } | false
     countryArtistKey: null,
+    currentCountry: null, // { code, name }
+    countryScanToken: 0,
     // Crossfade state
     crossfadeTimer: null,
     crossfadeTriggeredForId: null,
@@ -2611,13 +2615,15 @@
   function renderCountryChip(entry) {
     if (!els.artistFlag) return;
     if (!entry || !entry.code || entry.code.length !== 2) {
+      state.currentCountry = null;
       els.artistFlag.hidden = true;
       return;
     }
     var iso = entry.code.toLowerCase();
+    state.currentCountry = { code: entry.code.toUpperCase(), name: entry.name || entry.code.toUpperCase() };
     els.artistFlag.src = "https://flagcdn.com/w40/" + iso + ".png";
-    els.artistFlag.alt = entry.name || entry.code;
-    els.artistFlag.title = entry.name || entry.code;
+    els.artistFlag.alt = state.currentCountry.name;
+    els.artistFlag.title = "Browse artists from " + state.currentCountry.name;
     els.artistFlag.hidden = false;
   }
 
@@ -2657,6 +2663,8 @@
     // 1. Prefer embedded Navidrome ARTISTCOUNTRY_CODE / ARTISTCOUNTRY tags if present
     var embedded = extractEmbeddedCountry(song);
     if (embedded) {
+      state.countryCache[key] = embedded;
+      saveCountryCache();
       renderCountryChip(embedded);
       return;
     }
@@ -2674,6 +2682,8 @@
   function openGenreView(genreName) {
     if (!genreName) return;
     state.drillAlbum = null;
+    state.drillCountry = null;
+    state.countryScanToken++;
     state.drillReturnTab = "search";
     switchTab("search");
     els.searchInput.value = genreName;
@@ -2746,9 +2756,207 @@
     els.trackList.appendChild(frag);
   }
 
+  function ensureAllArtists() {
+    if (state.allArtists.length > 0) return Promise.resolve(state.allArtists);
+    return subsonicCall("getArtists.view", {})
+      .then(function (sr) {
+        var idxList = (sr.artists && sr.artists.index) || [];
+        var flat = [];
+        idxList.forEach(function (grp) {
+          (grp.artist || []).forEach(function (a) {
+            if (a && a.name) flat.push(a);
+          });
+        });
+        state.allArtists = flat;
+        return flat;
+      })
+      .catch(function () { return []; });
+  }
+
+  function collectCachedCountryArtists(code) {
+    var target = String(code || "").toUpperCase();
+    var matched = [];
+    var seen = {};
+    state.allArtists.forEach(function (a) {
+      var k = normalizeArtist(a.name);
+      var c = state.countryCache[k];
+      if (c && c.code && c.code.toUpperCase() === target && !seen[k]) {
+        seen[k] = true;
+        matched.push(a);
+      }
+    });
+    // Also include cached artists not yet in allArtists (fallback)
+    Object.keys(state.countryCache).forEach(function (k) {
+      var c = state.countryCache[k];
+      if (c && c.code && c.code.toUpperCase() === target && !seen[k]) {
+        seen[k] = true;
+        matched.push({ id: "", name: c.artistName || k, albumCount: 0 });
+      }
+    });
+    matched.sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || "")); });
+    return matched;
+  }
+
+  function openCountryView(code, countryName) {
+    if (!code) return;
+    var iso = String(code).toUpperCase();
+    var label = countryName || iso;
+    state.drillAlbum = null;
+    state.drillGenre = null;
+    state.drillReturnTab = "search";
+    state.countryScanToken++;
+    var myToken = state.countryScanToken;
+
+    switchTab("search");
+    els.searchInput.value = label;
+    state.drillCountry = { code: iso, name: label, artists: [], scanning: true };
+    renderRightView();
+
+    ensureAllArtists().then(function (all) {
+      if (state.countryScanToken !== myToken || !state.drillCountry) return;
+      state.drillCountry.artists = collectCachedCountryArtists(iso);
+      renderRightView();
+
+      // Prioritize current artist's similar artists first, then remaining uncached library artists (capped at 25 lookups per open)
+      var cur = getCurrentSong();
+      var simPromise = (cur && cur.artistId)
+        ? subsonicCall("getArtistInfo2.view", { id: cur.artistId, count: 30 })
+            .then(function (sr) { return (sr.artistInfo2 && sr.artistInfo2.similarArtist) || []; })
+            .catch(function () { return []; })
+        : Promise.resolve([]);
+
+      simPromise.then(function (simList) {
+        if (state.countryScanToken !== myToken || !state.drillCountry) return;
+        var toCheck = [];
+        var queued = {};
+        function addCandidate(a) {
+          if (!a || !a.name) return;
+          var k = normalizeArtist(a.name);
+          if (!k || queued[k] || Object.prototype.hasOwnProperty.call(state.countryCache, k)) return;
+          queued[k] = true;
+          toCheck.push(a);
+        }
+        simList.forEach(addCandidate);
+        all.forEach(addCandidate);
+        toCheck = toCheck.slice(0, 25);
+
+        var idx = 0;
+        function step() {
+          if (state.countryScanToken !== myToken || !state.drillCountry || state.activeTab !== "search") return;
+          if (idx >= toCheck.length) {
+            state.drillCountry.scanning = false;
+            renderRightView();
+            return;
+          }
+          var art = toCheck[idx++];
+          var k = normalizeArtist(art.name);
+          fetch("https://www.theaudiodb.com/api/v1/json/123/search.php?s=" + encodeURIComponent(art.name))
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+              if (!data) return;
+              var a = data.artists && data.artists[0];
+              var cc = a ? String(a.strCountryCode || "").trim().toUpperCase() : "";
+              if (cc.length === 2) {
+                state.countryCache[k] = { code: cc, name: String(a.strCountry || cc).trim(), artistName: art.name };
+              } else {
+                state.countryCache[k] = false;
+              }
+              saveCountryCache();
+              if (state.countryScanToken === myToken && state.drillCountry && cc === iso) {
+                state.drillCountry.artists = collectCachedCountryArtists(iso);
+                renderRightView();
+              }
+            })
+            .catch(function () {})
+            .finally(function () {
+              setTimeout(step, 550);
+            });
+        }
+        step();
+      });
+    });
+  }
+
+  function renderCountryDrillDown() {
+    var dc = state.drillCountry;
+    els.trackList.hidden = false;
+    els.cardGrid.hidden = true;
+    els.trackList.innerHTML = "";
+
+    var banner = document.createElement("div");
+    banner.className = "album-drill-banner";
+    var flagUrl = "https://flagcdn.com/w40/" + dc.code.toLowerCase() + ".png";
+    banner.innerHTML =
+      '<div class="album-drill-meta">' +
+        '<img class="artist-flag" style="width:36px;height:26px;cursor:default" src="' + flagUrl + '" alt="' + escapeHtml(dc.name) + '" />' +
+        '<div class="t-info"><div class="t-name">Artists from ' + escapeHtml(dc.name) + '</div>' +
+        '<div class="t-sub">' + dc.artists.length + (dc.artists.length === 1 ? " artist" : " artists") + (dc.scanning ? " \u2022 scanning library..." : " in your library") + '</div></div>' +
+      '</div>';
+
+    var btns = document.createElement("div");
+    btns.className = "album-drill-btns";
+
+    var backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "chip-btn";
+    backBtn.textContent = "\u2190 Back";
+    backBtn.addEventListener("click", function () {
+      state.countryScanToken++;
+      state.drillCountry = null;
+      renderRightView();
+    });
+    btns.appendChild(backBtn);
+    banner.appendChild(btns);
+
+    var frag = document.createDocumentFragment();
+    frag.appendChild(banner);
+
+    if (dc.artists.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty-box";
+      empty.innerHTML = dc.scanning
+        ? "<h3>Scanning Your Library...</h3><p>Finding artists from " + escapeHtml(dc.name) + ".</p>"
+        : "<h3>No Other Artists Found Yet</h3><p>Play more artists to build your country index automatically.</p>";
+      frag.appendChild(empty);
+    } else {
+      dc.artists.forEach(function (art) {
+        var row = document.createElement("div");
+        row.className = "search-entity-row";
+        var imgSrc = art.coverArt ? buildSubsonicUrl("getCoverArt.view", { id: art.coverArt, size: 160 }) : "resources/icon.svg";
+        row.innerHTML =
+          '<img class="entity-art round" loading="lazy" src="' + imgSrc + '" alt="" />' +
+          '<div class="t-info"><div class="t-name">' + escapeHtml(art.name) + '</div><div class="t-sub">' + (art.albumCount ? (art.albumCount + " albums") : escapeHtml(dc.name)) + '</div></div>';
+        var acts = document.createElement("div");
+        acts.className = "entity-actions";
+        if (art.id) {
+          var rBtn = document.createElement("button");
+          rBtn.type = "button";
+          rBtn.className = "radio-chip-btn";
+          rBtn.textContent = "Artist Radio";
+          rBtn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            startArtistRadio(art);
+          });
+          acts.appendChild(rBtn);
+        }
+        row.appendChild(acts);
+        row.addEventListener("click", function () {
+          state.countryScanToken++;
+          state.drillCountry = null;
+          els.searchInput.value = art.name;
+          runSearch(art.name);
+        });
+        frag.appendChild(row);
+      });
+    }
+    els.trackList.appendChild(frag);
+  }
+
   function runSearch(query) {
     state.drillAlbum = null;
     state.drillGenre = null;
+    state.drillCountry = null;
+    state.countryScanToken++;
     if (!query) {
       state.searchArtists = [];
       state.searchAlbums = [];
@@ -2770,6 +2978,7 @@
   function openAlbumView(albumId, fallbackName, returnTab) {
     if (!albumId) return;
     state.drillGenre = null;
+    state.drillCountry = null;
     var targetTab = returnTab || (state.activeTab === "library" ? "library" : "search");
     state.drillReturnTab = targetTab;
     if (targetTab === "search") {
@@ -2857,6 +3066,10 @@
     }
     if (state.drillGenre) {
       renderGenreDrillDown();
+      return;
+    }
+    if (state.drillCountry) {
+      renderCountryDrillDown();
       return;
     }
 
@@ -3804,6 +4017,14 @@
         }, { passive: true });
       }
     });
+
+    // Tap Country Flag to browse artists from that country
+    if (els.artistFlag) {
+      els.artistFlag.addEventListener("click", function () {
+        if (!state.currentCountry || !state.currentCountry.code) return;
+        openCountryView(state.currentCountry.code, state.currentCountry.name);
+      });
+    }
 
     // Tap Artist or Album on Now Playing to jump straight to their catalog
     els.songArtist.addEventListener("click", function () {
