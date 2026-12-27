@@ -50,13 +50,15 @@ A native **Corsair iCUE touchscreen music player widget (`.icuewidget`)** and **
 5. Enter your **Navidrome URL** (e.g. `http://192.168.1.x:4533` or `https://music.example.com`), **Username**, and **Password** either in iCUE's widget settings panel or by tapping the **Navidrome** button inside the widget.
    - Authentication uses salted MD5 Subsonic tokens (`u`, `t`, `s`, `v=1.16.1`).
 
-### Option B — Windows Desktop Mode (Single-File Borderless Fullscreen `.exe`, No iCUE Required)
-Prefer using your XENEON EDGE as a standard Windows extended display (`2560×720`) at 60fps without iCUE interruptions?
-1. Download **`NavidromeEdge_v*.exe`** (~1 MB single file, no ZIP or install) from the [GitHub Releases](https://github.com/brunopatuleia/navidrome-xeneon-edge/releases) page.
-2. Double-click **`NavidromeEdge_v*.exe`** — it automatically detects your `2560×720` XENEON EDGE display and opens completely borderless fullscreen (no title bar, no taskbar).
-3. Tap **Navidrome** in the top bar to enter your server URL, login, theme color, artist gap, and crossfade.
-4. Right-click the **Navidrome Edge** system tray icon anytime to switch monitors, toggle **Always on Top**, reload (`F5`), or exit.
-   - Uses Windows 10/11's built-in `.NET Framework 4.8` and `Microsoft Edge WebView2` (~1 MB standalone `.exe`, zero extra runtime required).
+### Option B — Windows Desktop Mode (Borderless Fullscreen App, No iCUE Required)
+Prefer using your XENEON EDGE as a standard Windows extended display (`2560×720`) at 60fps without iCUE interruptions? Choose either Windows download from [GitHub Releases](https://github.com/brunopatuleia/navidrome-xeneon-edge/releases):
+- **`NavidromeEdge-Setup_v*.exe` (Recommended — Installer):** Installs cleanly to your user folder (no admin prompt), adds **Navidrome Edge** to **Start Menu**, **Windows Search**, and **Settings → Installed Apps** (with Uninstall), plus optional Desktop shortcut & Start with Windows.
+- **`NavidromeEdge_v*.exe` (Portable):** Single-file portable `.exe` (~1 MB) — no install required, just double-click and run from anywhere.
+
+1. Launch **Navidrome Edge** — it automatically detects your `2560×720` XENEON EDGE display and opens completely borderless fullscreen at 60fps.
+2. Tap **Navidrome** in the top bar to enter your server URL, login, theme color, artist gap, and crossfade.
+3. Use the on-screen **`—` / `□` / `×`** buttons in the top-right bar, press **`F11`** (fullscreen/windowed), or right-click the **Navidrome Edge** system tray icon to switch monitors, toggle **Always on Top**, enable **Start with Windows**, reload (`F5`), or exit.
+   - Uses Windows 10/11's built-in `.NET Framework 4.8` and `Microsoft Edge WebView2` (zero extra runtime required).
 
 ---
 
