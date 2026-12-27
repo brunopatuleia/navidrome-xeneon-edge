@@ -1855,7 +1855,7 @@
     }
 
     renderGenreChips(song);
-    loadArtistCountry(song.artist);
+    loadArtistCountry(song);
 
     if (song.suffix || song.bitRate) {
       var parts = [];
@@ -2301,9 +2301,31 @@
     els.artistFlag.hidden = false;
   }
 
-  function loadArtistCountry(artistName) {
+  function extractEmbeddedCountry(song) {
+    if (!song || typeof song !== "object") return null;
+    var code = song.artistCountryCode || song.artistcountry_code || song.artistcountrycode || "";
+    var name = song.artistCountry || song.artistcountry || "";
+    // Also check OpenSubsonic/Navidrome nested tags map if present
+    var tags = song.tags;
+    if (tags && typeof tags === "object") {
+      Object.keys(tags).forEach(function (k) {
+        var lk = k.toLowerCase().replace(/[^a-z]/g, "");
+        var val = Array.isArray(tags[k]) ? tags[k][0] : tags[k];
+        if (!val) return;
+        if (!code && lk === "artistcountrycode") code = String(val);
+        if (!name && lk === "artistcountry") name = String(val);
+      });
+    }
+    code = String(code || "").trim().toUpperCase();
+    name = String(name || "").trim();
+    if (code.length === 2) return { code: code, name: name || code };
+    return null;
+  }
+
+  function loadArtistCountry(songOrArtist) {
     if (!els.artistFlag) return;
-    var clean = String(artistName || "").trim();
+    var song = (songOrArtist && typeof songOrArtist === "object") ? songOrArtist : null;
+    var clean = String(song ? (song.artist || "") : (songOrArtist || "")).trim();
     var key = normalizeArtist(clean);
     if (!key) {
       state.countryArtistKey = null;
@@ -2312,11 +2334,20 @@
     }
     state.countryArtistKey = key;
 
+    // 1. Prefer embedded Navidrome ARTISTCOUNTRY_CODE / ARTISTCOUNTRY tags if present
+    var embedded = extractEmbeddedCountry(song);
+    if (embedded) {
+      renderCountryChip(embedded);
+      return;
+    }
+
+    // 2. Cached lookup
     if (Object.prototype.hasOwnProperty.call(state.countryCache, key)) {
       renderCountryChip(state.countryCache[key]);
       return;
     }
 
+    // 3. Fallback to TheAudioDB (works for all users even without embedded country tags)
     els.artistFlag.hidden = true;
     var url = "https://www.theaudiodb.com/api/v1/json/123/search.php?s=" + encodeURIComponent(clean);
     fetch(url)
