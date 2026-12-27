@@ -2275,7 +2275,7 @@
 
   function loadCountryCache() {
     try {
-      var raw = localStorage.getItem("navidrome_edge_country_v1");
+      var raw = localStorage.getItem("navidrome_edge_country_v2");
       if (raw) state.countryCache = JSON.parse(raw) || {};
     } catch (e) {}
   }
@@ -2284,7 +2284,7 @@
     try {
       var keys = Object.keys(state.countryCache);
       if (keys.length > 300) delete state.countryCache[keys[0]];
-      localStorage.setItem("navidrome_edge_country_v1", JSON.stringify(state.countryCache));
+      localStorage.setItem("navidrome_edge_country_v2", JSON.stringify(state.countryCache));
     } catch (e) {}
   }
 
@@ -2318,18 +2318,19 @@
     }
 
     els.artistFlag.hidden = true;
-    var url = "https://musicbrainz.org/ws/2/artist/?query=artist:" + encodeURIComponent('"' + clean + '"') + "&fmt=json&limit=3";
-    fetch(url, { headers: { Accept: "application/json" } })
+    var url = "https://www.theaudiodb.com/api/v1/json/123/search.php?s=" + encodeURIComponent(clean);
+    fetch(url)
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         var list = (data && data.artists) || [];
         var match = null;
         for (var i = 0; i < list.length; i++) {
           var a = list[i];
-          if ((a.score || 0) >= 85 && (a.country || (a.area && a.area.name))) {
+          var cc = String(a.strCountryCode || "").trim().toUpperCase();
+          if (cc.length === 2) {
             match = {
-              code: a.country || "",
-              name: (a.area && a.area.name) || a.country || ""
+              code: cc,
+              name: String(a.strCountry || cc).trim()
             };
             break;
           }

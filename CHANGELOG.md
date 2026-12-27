@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.7] — 2026-12-27
+### Fixed
+- **Artist Country Flag**: Switched country lookup from MusicBrainz (which returned `503` to browser User-Agents) to **TheAudioDB** (`www.theaudiodb.com`, `Access-Control-Allow-Origin: *`) + FlagCDN so artist country flags load reliably in both Windows Desktop Mode and Corsair iCUE.
+
 ## [v2.9.6] — 2026-12-27
 ### Changed
 - **Artist Country Flag**: Moved the artist's country of origin right before the artist name as a crisp color flag image (`flagcdn.com`, since Windows doesn't render Unicode flag emojis in color) with the country name on hover.
