@@ -62,7 +62,10 @@
     searchAlbums: [],
     searchSongs: [],
     drillAlbum: null, // { album: obj, tracks: Song[] }
+    drillGenre: null, // { genre: string, tracks: Song[] }
     drillReturnTab: "search",
+    countryCache: {}, // normalized artist -> { code, name } | false
+    countryArtistKey: null,
     // Crossfade state
     crossfadeTimer: null,
     crossfadeTriggeredForId: null,
@@ -107,9 +110,11 @@
     codecBadge: $("codec-badge"),
     statePill: $("state-pill"),
     yearChip: $("year-chip"),
+    countryChip: $("country-chip"),
     songTitle: $("song-title"),
     songArtist: $("song-artist"),
     songAlbum: $("song-album"),
+    genreChips: $("genre-chips"),
     btnFav: $("btn-fav"),
     btnClearStar: $("btn-clear-star"),
     timeElapsed: $("time-elapsed"),
@@ -1788,6 +1793,9 @@
     if (state.drillAlbum && Array.isArray(state.drillAlbum.tracks)) {
       lists.push(state.drillAlbum.tracks);
     }
+    if (state.drillGenre && Array.isArray(state.drillGenre.tracks)) {
+      lists.push(state.drillGenre.tracks);
+    }
     lists.forEach(function (list) {
       for (var i = 0; i < list.length; i++) {
         if (list[i].id === songId) list[i][field] = value;
@@ -1808,6 +1816,8 @@
       els.coverPlaceholder.hidden = false;
       els.ambientBg.style.backgroundImage = "none";
       els.yearChip.hidden = true;
+      if (els.countryChip) els.countryChip.hidden = true;
+      if (els.genreChips) { els.genreChips.innerHTML = ""; els.genreChips.hidden = true; }
       els.codecBadge.hidden = true;
       els.btnFav.disabled = true;
       els.btnFav.classList.remove("active");
@@ -1843,6 +1853,9 @@
     } else {
       els.yearChip.hidden = true;
     }
+
+    renderGenreChips(song);
+    loadArtistCountry(song.artist);
 
     if (song.suffix || song.bitRate) {
       var parts = [];
@@ -2204,8 +2217,207 @@
     }
   }
 
+  function extractGenres(song) {
+    var out = [];
+    var seen = {};
+    function push(g) {
+      var s = String(g || "").trim();
+      if (!s) return;
+      var k = s.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(s);
+    }
+    if (song && Array.isArray(song.genres)) {
+      song.genres.forEach(function (item) {
+        if (typeof item === "string") push(item);
+        else if (item && item.name) push(item.name);
+      });
+    }
+    if (song && song.genre) {
+      String(song.genre).split(/[;,/]+/).forEach(push);
+    }
+    return out.slice(0, 5);
+  }
+
+  function renderGenreChips(song) {
+    if (!els.genreChips) return;
+    var genres = extractGenres(song);
+    els.genreChips.innerHTML = "";
+    if (genres.length === 0) {
+      els.genreChips.hidden = true;
+      return;
+    }
+    genres.forEach(function (g) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "genre-chip";
+      btn.textContent = g;
+      btn.title = "Browse genre: " + g;
+      btn.addEventListener("click", function () { openGenreView(g); });
+      els.genreChips.appendChild(btn);
+    });
+    els.genreChips.hidden = false;
+  }
+
+  function isoToFlag(code) {
+    if (!code || code.length !== 2) return "";
+    var up = code.toUpperCase();
+    var c1 = up.charCodeAt(0);
+    var c2 = up.charCodeAt(1);
+    if (c1 < 65 || c1 > 90 || c2 < 65 || c2 > 90) return "";
+    try {
+      return String.fromCodePoint(0x1F1E6 + (c1 - 65), 0x1F1E6 + (c2 - 65));
+    } catch (e) {
+      return up;
+    }
+  }
+
+  function loadCountryCache() {
+    try {
+      var raw = localStorage.getItem("navidrome_edge_country_v1");
+      if (raw) state.countryCache = JSON.parse(raw) || {};
+    } catch (e) {}
+  }
+
+  function saveCountryCache() {
+    try {
+      var keys = Object.keys(state.countryCache);
+      if (keys.length > 300) delete state.countryCache[keys[0]];
+      localStorage.setItem("navidrome_edge_country_v1", JSON.stringify(state.countryCache));
+    } catch (e) {}
+  }
+
+  function renderCountryChip(entry) {
+    if (!els.countryChip) return;
+    if (!entry || (!entry.name && !entry.code)) {
+      els.countryChip.hidden = true;
+      return;
+    }
+    var flag = isoToFlag(entry.code);
+    var label = (flag ? (flag + " ") : "") + (entry.name || entry.code);
+    els.countryChip.textContent = label;
+    els.countryChip.hidden = false;
+  }
+
+  function loadArtistCountry(artistName) {
+    if (!els.countryChip) return;
+    var clean = String(artistName || "").trim();
+    var key = normalizeArtist(clean);
+    if (!key) {
+      state.countryArtistKey = null;
+      els.countryChip.hidden = true;
+      return;
+    }
+    state.countryArtistKey = key;
+
+    if (Object.prototype.hasOwnProperty.call(state.countryCache, key)) {
+      renderCountryChip(state.countryCache[key]);
+      return;
+    }
+
+    els.countryChip.hidden = true;
+    var url = "https://musicbrainz.org/ws/2/artist/?query=artist:" + encodeURIComponent('"' + clean + '"') + "&fmt=json&limit=3";
+    fetch(url, { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        var list = (data && data.artists) || [];
+        var match = null;
+        for (var i = 0; i < list.length; i++) {
+          var a = list[i];
+          if ((a.score || 0) >= 85 && (a.country || (a.area && a.area.name))) {
+            match = {
+              code: a.country || "",
+              name: (a.area && a.area.name) || a.country || ""
+            };
+            break;
+          }
+        }
+        state.countryCache[key] = match || false;
+        saveCountryCache();
+        if (state.countryArtistKey === key) renderCountryChip(match);
+      })
+      .catch(function () {});
+  }
+
+  function openGenreView(genreName) {
+    if (!genreName) return;
+    state.drillAlbum = null;
+    state.drillReturnTab = "search";
+    switchTab("search");
+    els.searchInput.value = genreName;
+    subsonicCall("getSongsByGenre.view", { genre: genreName, count: 50 })
+      .then(function (sr) {
+        var songs = (sr.songsByGenre && sr.songsByGenre.song) || [];
+        state.drillGenre = { genre: genreName, tracks: songs };
+        renderRightView();
+      })
+      .catch(function (e) { showToast("Genre error: " + e.message); });
+  }
+
+  function renderGenreDrillDown() {
+    var gName = state.drillGenre.genre;
+    var gTracks = state.drillGenre.tracks || [];
+    els.trackList.hidden = false;
+    els.cardGrid.hidden = true;
+    els.trackList.innerHTML = "";
+
+    var banner = document.createElement("div");
+    banner.className = "album-drill-banner";
+    banner.innerHTML =
+      '<div class="album-drill-meta">' +
+        '<div class="t-info"><div class="t-name">' + escapeHtml(gName) + '</div>' +
+        '<div class="t-sub">' + gTracks.length + ' tracks in Navidrome</div></div>' +
+      '</div>';
+
+    var btns = document.createElement("div");
+    btns.className = "album-drill-btns";
+
+    var backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "chip-btn";
+    backBtn.textContent = "\u2190 Back";
+    backBtn.addEventListener("click", function () {
+      state.drillGenre = null;
+      renderRightView();
+    });
+
+    var playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "chip-btn active";
+    playBtn.textContent = "Play Genre";
+    playBtn.addEventListener("click", function () {
+      var shuffled = gTracks.slice();
+      for (var i = shuffled.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = tmp;
+      }
+      var spread = spreadByArtistGap(shuffled, config.minArtistGap, [], {}, shuffled.length);
+      loadTracksAndPlay(spread, "Genre: " + gName, false);
+    });
+
+    btns.appendChild(backBtn);
+    btns.appendChild(playBtn);
+    banner.appendChild(btns);
+
+    var frag = document.createDocumentFragment();
+    frag.appendChild(banner);
+    if (gTracks.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty-box";
+      empty.innerHTML = "<h3>No Tracks Found</h3>";
+      frag.appendChild(empty);
+    } else {
+      gTracks.forEach(function (t, i) {
+        frag.appendChild(buildTrackRow(t, i, false));
+      });
+    }
+    els.trackList.appendChild(frag);
+  }
+
   function runSearch(query) {
     state.drillAlbum = null;
+    state.drillGenre = null;
     if (!query) {
       state.searchArtists = [];
       state.searchAlbums = [];
@@ -2226,6 +2438,7 @@
 
   function openAlbumView(albumId, fallbackName, returnTab) {
     if (!albumId) return;
+    state.drillGenre = null;
     var targetTab = returnTab || (state.activeTab === "library" ? "library" : "search");
     state.drillReturnTab = targetTab;
     if (targetTab === "search") {
@@ -2309,6 +2522,10 @@
     // Album Drill-Down View (triggered by tapping Album on Now Playing or an Album in Search)
     if (state.drillAlbum) {
       renderAlbumDrillDown();
+      return;
+    }
+    if (state.drillGenre) {
+      renderGenreDrillDown();
       return;
     }
 
@@ -3419,6 +3636,7 @@
 
   // ---------------- BOOTSTRAP ----------------
   loadLocal();
+  loadCountryCache();
   applyTheme();
   setVizPreset(config.vizPreset || "winamp", false);
   setVolume(100, false);

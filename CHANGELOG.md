@@ -2,6 +2,11 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.5] — 2026-12-27
+### Added
+- **Clickable Genre Chips**: Displays the playing track's genres right below the album name on Now Playing; tap any genre chip to browse up to 50 matching Navidrome tracks (`getSongsByGenre.view`) and launch a **Play Genre** mix spaced by your 5-song artist cooldown.
+- **Artist Country of Origin**: Shows the playing artist's country flag & name (e.g. `🇸🇪 Sweden`) next to the release year via MusicBrainz (cached locally in `localStorage` so each artist is only looked up once).
+
 ## [v2.9.4] — 2026-12-27
 ### Added
 - **On-Screen Window Controls (`—` `□` `×`)**: Added touch-friendly Minimize, Fullscreen/Windowed toggle, and Close buttons to the top bar when running in Windows Desktop Mode (automatically hidden in Corsair iCUE Widget Mode).
