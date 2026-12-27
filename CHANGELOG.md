@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.13.0] — 2026-12-27
+### Added
+- **Built-In Windows Auto-Update Check**: `NavidromeEdge.exe` automatically checks GitHub Releases on startup (zero API rate limits) and adds **Check for Updates...** to the system tray menu. When a new version is available, a subtle **`↑ vX.Y.Z`** pill appears in the top bar—tap it to download and silently upgrade in place.
+
 ## [v2.12.0] — 2026-12-27
 ### Added
 - **Clickable Country Flag → Artists by Country**: Tap the artist's country flag on Now Playing to browse all artists from that country in your Navidrome library (with 1-tap **Artist Radio** or click to open their catalog, plus progressive library scanning cached locally).

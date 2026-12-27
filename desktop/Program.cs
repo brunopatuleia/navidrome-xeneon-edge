@@ -228,9 +228,15 @@ namespace NavidromeEdgeDesktop
                         var artist = cmd.Substring(9).Trim();
                         _ = FetchAndSendMetallumAsync(artist);
                     }
+                    else if (cmd != null && cmd.StartsWith("install-update:", StringComparison.Ordinal))
+                    {
+                        var tag = cmd.Substring(15).Trim();
+                        _ = DownloadAndInstallUpdateAsync(tag);
+                    }
                 };
 
                 _webView.CoreWebView2.Navigate("http://navidrome.edge/index.html");
+                _ = Task.Delay(5000).ContinueWith(_ => CheckForUpdatesAsync(false));
             }
             catch (Exception ex)
             {
@@ -241,6 +247,98 @@ namespace NavidromeEdgeDesktop
                     MessageBoxIcon.Error
                 );
                 Close();
+            }
+        }
+
+        private static Version GetCurrentAppVersion()
+        {
+            var v = Assembly.GetExecutingAssembly().GetName().Version;
+            return v != null ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(2, 13, 0);
+        }
+
+        private async Task CheckForUpdatesAsync(bool manual)
+        {
+            try
+            {
+                using (var handler = new HttpClientHandler { AllowAutoRedirect = true })
+                using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) })
+                {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "NavidromeEdgeUpdater");
+                    using (var resp = await client.GetAsync("https://github.com/brunopatuleia/navidrome-xeneon-edge/releases/latest", HttpCompletionOption.ResponseHeadersRead))
+                    {
+                        var finalUrl = resp.RequestMessage != null && resp.RequestMessage.RequestUri != null
+                            ? resp.RequestMessage.RequestUri.ToString()
+                            : "";
+                        var m = Regex.Match(finalUrl, @"/releases/tag/(v?\d+\.\d+\.\d+)");
+                        if (!m.Success)
+                        {
+                            if (manual) MessageBox.Show("Could not determine the latest version.", "Navidrome Edge");
+                            return;
+                        }
+                        var latestTag = m.Groups[1].Value;
+                        var latestVer = new Version(latestTag.TrimStart('v', 'V'));
+                        var curVer = GetCurrentAppVersion();
+
+                        if (latestVer > curVer)
+                        {
+                            if (manual)
+                            {
+                                var res = MessageBox.Show(
+                                    "Navidrome Edge " + latestTag + " is available (you have v" + curVer + ").\n\nDownload and install the update now?",
+                                    "Update Available",
+                                    MessageBoxButtons.YesNo,
+                                    MessageBoxIcon.Information
+                                );
+                                if (res == DialogResult.Yes)
+                                {
+                                    await DownloadAndInstallUpdateAsync(latestTag);
+                                    return;
+                                }
+                            }
+                            if (!IsDisposed && _webView != null && _webView.CoreWebView2 != null)
+                            {
+                                BeginInvoke((Action)(() =>
+                                {
+                                    try
+                                    {
+                                        var js = "if(window.__ndEdgeOnUpdateAvailable){window.__ndEdgeOnUpdateAvailable({tag:" + JsonEsc(latestTag) + "});}";
+                                        _webView.CoreWebView2.ExecuteScriptAsync(js);
+                                    }
+                                    catch { }
+                                }));
+                            }
+                        }
+                        else if (manual)
+                        {
+                            MessageBox.Show("You are already on the latest version (v" + curVer + ").", "Navidrome Edge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (manual) MessageBox.Show("Update check failed: " + ex.Message, "Navidrome Edge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private async Task DownloadAndInstallUpdateAsync(string tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return;
+            var setupUrl = "https://github.com/brunopatuleia/navidrome-xeneon-edge/releases/download/" + Uri.EscapeDataString(tag) + "/NavidromeEdge-Setup_" + Uri.EscapeDataString(tag) + ".exe";
+            var setupPath = Path.Combine(Path.GetTempPath(), "NavidromeEdge-Setup_" + tag + ".exe");
+            try
+            {
+                using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(2) })
+                {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "NavidromeEdgeUpdater");
+                    var bytes = await client.GetByteArrayAsync(setupUrl);
+                    File.WriteAllBytes(setupPath, bytes);
+                }
+                Process.Start(new ProcessStartInfo(setupPath, "/SILENT /NORESTART") { UseShellExecute = true });
+            }
+            catch
+            {
+                try { Process.Start(new ProcessStartInfo("https://github.com/brunopatuleia/navidrome-xeneon-edge/releases/tag/" + tag) { UseShellExecute = true }); } catch { }
             }
         }
 
@@ -535,6 +633,10 @@ namespace NavidromeEdgeDesktop
             var reloadItem = new ToolStripMenuItem("Reload (F5)");
             reloadItem.Click += (_, __) => _webView.Reload();
             menu.Items.Add(reloadItem);
+
+            var updateItem = new ToolStripMenuItem("Check for Updates...");
+            updateItem.Click += (_, __) => { _ = CheckForUpdatesAsync(true); };
+            menu.Items.Add(updateItem);
 
             menu.Items.Add(new ToolStripSeparator());
 

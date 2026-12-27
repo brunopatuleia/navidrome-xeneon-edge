@@ -4106,8 +4106,9 @@
       });
     }
 
-    // Desktop WebView2 window controls (hidden in iCUE Widget Mode)
+    // Desktop WebView2 window controls & auto-update pill (hidden in iCUE Widget Mode)
     var winCtrls = $("win-ctrls");
+    var btnUpdateApp = $("btn-update-app");
     if (winCtrls && window.chrome && window.chrome.webview) {
       winCtrls.hidden = false;
       var bMin = $("btn-win-min");
@@ -4116,6 +4117,23 @@
       if (bMin) bMin.addEventListener("click", function () { window.chrome.webview.postMessage("minimize"); });
       if (bFs) bFs.addEventListener("click", function () { window.chrome.webview.postMessage("toggle-fullscreen"); });
       if (bClose) bClose.addEventListener("click", function () { window.chrome.webview.postMessage("close"); });
+    }
+    window.__ndEdgeOnUpdateAvailable = function (info) {
+      if (!btnUpdateApp || !info || !info.tag) return;
+      btnUpdateApp.textContent = "\u2191 " + info.tag;
+      btnUpdateApp.dataset.tag = info.tag;
+      btnUpdateApp.disabled = false;
+      btnUpdateApp.hidden = false;
+    };
+    if (btnUpdateApp) {
+      btnUpdateApp.addEventListener("click", function () {
+        var tag = btnUpdateApp.dataset.tag;
+        if (!tag || !(window.chrome && window.chrome.webview)) return;
+        btnUpdateApp.disabled = true;
+        btnUpdateApp.textContent = "Updating...";
+        showToast("Downloading " + tag + "...");
+        window.chrome.webview.postMessage("install-update:" + tag);
+      });
     }
 
     // Sleep modal

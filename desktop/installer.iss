@@ -40,4 +40,4 @@ Name: "{autodesktop}\Navidrome Edge"; Filename: "{app}\NavidromeEdge.exe"; Tasks
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NavidromeEdge"; ValueData: """{app}\NavidromeEdge.exe"""; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\NavidromeEdge.exe"; Description: "Launch Navidrome Edge"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\NavidromeEdge.exe"; Description: "Launch Navidrome Edge"; Flags: nowait postinstall
