@@ -2,6 +2,10 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.13.1] — 2026-12-27
+### Changed
+- **Now Playing Panel Rework**: Larger album cover (`min(100%, 400px)` on XL), moved `PLAYING` badge cleanly onto the top-left of the cover art, and reordered metadata into **`[flag] Band` → `[year] Album` → `Track` → `Genres`** for tighter balance and less empty space.
+
 ## [v2.13.0] — 2026-12-27
 ### Added
 - **Built-In Windows Auto-Update Check**: `NavidromeEdge.exe` automatically checks GitHub Releases on startup (zero API rate limits) and adds **Check for Updates...** to the system tray menu. When a new version is available, a subtle **`↑ vX.Y.Z`** pill appears in the top bar—tap it to download and silently upgrade in place.
