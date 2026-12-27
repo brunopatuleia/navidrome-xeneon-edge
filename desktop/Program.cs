@@ -3,9 +3,13 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -211,6 +215,19 @@ namespace NavidromeEdgeDesktop
                     if (cmd == "minimize") WindowState = FormWindowState.Minimized;
                     else if (cmd == "toggle-fullscreen") ToggleFullscreenMode();
                     else if (cmd == "close") Close();
+                    else if (cmd != null && cmd.StartsWith("open-url:", StringComparison.Ordinal))
+                    {
+                        var url = cmd.Substring(9).Trim();
+                        if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+                        }
+                    }
+                    else if (cmd != null && cmd.StartsWith("metallum:", StringComparison.Ordinal))
+                    {
+                        var artist = cmd.Substring(9).Trim();
+                        _ = FetchAndSendMetallumAsync(artist);
+                    }
                 };
 
                 _webView.CoreWebView2.Navigate("http://navidrome.edge/index.html");
@@ -225,6 +242,143 @@ namespace NavidromeEdgeDesktop
                 );
                 Close();
             }
+        }
+
+        private static readonly HttpClient _http = CreateHttpClient();
+
+        private static HttpClient CreateHttpClient()
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json, text/html, */*");
+            return client;
+        }
+
+        private static string JsonEsc(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "\"\"";
+            var sb = new StringBuilder(s.Length + 8);
+            sb.Append('"');
+            foreach (var c in s)
+            {
+                if (c == '\\') sb.Append("\\\\");
+                else if (c == '"') sb.Append("\\\"");
+                else if (c == '\n') sb.Append("\\n");
+                else if (c == '\r') sb.Append("");
+                else if (c == '\t') sb.Append("\\t");
+                else if (c < 32) sb.Append(' ');
+                else sb.Append(c);
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        private static string StripHtml(string html)
+        {
+            if (string.IsNullOrEmpty(html)) return "";
+            var noTags = Regex.Replace(html, "<[^>]+>", " ");
+            return Regex.Replace(WebUtility.HtmlDecode(noTags), @"\s+", " ").Trim();
+        }
+
+        private static string ExtractBandStat(string html, string label)
+        {
+            var m = Regex.Match(html, @"<dt>" + Regex.Escape(label) + @":</dt>\s*<dd[^>]*>(.*?)</dd>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            return m.Success ? StripHtml(m.Groups[1].Value) : "";
+        }
+
+        private async Task FetchAndSendMetallumAsync(string artist)
+        {
+            string payloadJson = "{\"artist\":" + JsonEsc(artist) + ",\"found\":false}";
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(artist))
+                {
+                    var searchUrl = "https://www.metal-archives.com/search/ajax-band-search/?field=name&query=" + Uri.EscapeDataString(artist);
+                    var json = await _http.GetStringAsync(searchUrl);
+
+                    // Match rows: ["<a href=\"https://www.metal-archives.com/bands/...\">Band Name</a>...", "Genre", "Country"]
+                    var rowMatches = Regex.Matches(json, @"\[\s*""<a href=\\""(https://www\.metal-archives\.com/bands/[^\\""]+)\\"">([^<]+)</a>[^""]*""\s*,\s*""([^""]*)""\s*,\s*""([^""]*)""\s*\]");
+                    string bandUrl = null, bandName = null, genre = null, country = null;
+
+                    foreach (Match rm in rowMatches)
+                    {
+                        var u = rm.Groups[1].Value.Replace("\\/", "/");
+                        var n = WebUtility.HtmlDecode(rm.Groups[2].Value).Trim();
+                        var g = WebUtility.HtmlDecode(rm.Groups[3].Value).Trim();
+                        var c = WebUtility.HtmlDecode(rm.Groups[4].Value).Trim();
+                        if (string.Equals(n, artist, StringComparison.OrdinalIgnoreCase))
+                        {
+                            bandUrl = u; bandName = n; genre = g; country = c;
+                            break;
+                        }
+                        if (bandUrl == null)
+                        {
+                            bandUrl = u; bandName = n; genre = g; country = c;
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(bandUrl))
+                    {
+                        string logo = "", photo = "", location = "", status = "", formed = "", themes = "", label = "", years = "";
+                        try
+                        {
+                            var pageHtml = await _http.GetStringAsync(bandUrl);
+                            var mLogo = Regex.Match(pageHtml, @"id=""logo""[^>]*href=""([^""]+)""", RegexOptions.IgnoreCase);
+                            if (mLogo.Success) logo = mLogo.Groups[1].Value;
+                            var mPhoto = Regex.Match(pageHtml, @"id=""photo""[^>]*href=""([^""]+)""", RegexOptions.IgnoreCase);
+                            if (mPhoto.Success) photo = mPhoto.Groups[1].Value;
+
+                            var pCountry = ExtractBandStat(pageHtml, "Country of origin");
+                            if (!string.IsNullOrEmpty(pCountry)) country = pCountry;
+                            location = ExtractBandStat(pageHtml, "Location");
+                            status = ExtractBandStat(pageHtml, "Status");
+                            formed = ExtractBandStat(pageHtml, "Formed in");
+                            var pGenre = ExtractBandStat(pageHtml, "Genre");
+                            if (!string.IsNullOrEmpty(pGenre)) genre = pGenre;
+                            themes = ExtractBandStat(pageHtml, "Themes");
+                            label = ExtractBandStat(pageHtml, "Current label");
+                            if (string.IsNullOrEmpty(label)) label = ExtractBandStat(pageHtml, "Last label");
+                            years = ExtractBandStat(pageHtml, "Years active");
+                        }
+                        catch { }
+
+                        payloadJson = "{" +
+                            "\"artist\":" + JsonEsc(artist) + "," +
+                            "\"found\":true," +
+                            "\"name\":" + JsonEsc(bandName) + "," +
+                            "\"url\":" + JsonEsc(bandUrl) + "," +
+                            "\"logo\":" + JsonEsc(logo) + "," +
+                            "\"photo\":" + JsonEsc(photo) + "," +
+                            "\"country\":" + JsonEsc(country) + "," +
+                            "\"location\":" + JsonEsc(location) + "," +
+                            "\"status\":" + JsonEsc(status) + "," +
+                            "\"formed\":" + JsonEsc(formed) + "," +
+                            "\"genre\":" + JsonEsc(genre) + "," +
+                            "\"themes\":" + JsonEsc(themes) + "," +
+                            "\"label\":" + JsonEsc(label) + "," +
+                            "\"years\":" + JsonEsc(years) +
+                            "}";
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (!IsDisposed && _webView != null && _webView.CoreWebView2 != null)
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        try
+                        {
+                            _webView.CoreWebView2.ExecuteScriptAsync("if(window.__ndEdgeOnMetallum){window.__ndEdgeOnMetallum(" + payloadJson + ");}");
+                        }
+                        catch { }
+                    }));
+                }
+            }
+            catch { }
         }
 
         private Screen PickTargetScreen()

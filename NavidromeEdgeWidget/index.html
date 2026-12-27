@@ -191,6 +191,8 @@
           <button type="button" class="tab-btn xl-mode-btn active" data-xl-mode="lyrics">Lyrics</button>
           <button type="button" class="tab-btn xl-mode-btn" data-xl-mode="visualizer">Visualizer</button>
           <button type="button" class="tab-btn xl-mode-btn" data-xl-mode="related">Related</button>
+          <button id="btn-tab-wiki" type="button" class="tab-btn xl-mode-btn" data-xl-mode="wiki" hidden="hidden">Wiki</button>
+          <button id="btn-tab-metallum" type="button" class="tab-btn xl-mode-btn" data-xl-mode="metallum" hidden="hidden">Metallum</button>
         </div>
         <span id="lyrics-source-badge" class="lyrics-badge">Idle</span>
       </div>
@@ -212,6 +214,8 @@
         <canvas id="viz-xl-canvas" class="viz-xl-canvas" width="600" height="500" title="Tap to cycle visualizer"></canvas>
       </div>
       <div id="xl-related-view" class="related-scroll" hidden="hidden"></div>
+      <div id="xl-wiki-view" class="info-scroll" hidden="hidden"></div>
+      <div id="xl-metallum-view" class="info-scroll" hidden="hidden"></div>
     </section>
 
     <!-- SLEEP TIMER MODAL -->

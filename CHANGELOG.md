@@ -2,6 +2,13 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.10.0] — 2026-12-27
+### Added
+- **Dynamic `Wiki` & `Metallum` Artist Info Tabs**: Added two smart tabs to the right panel (`Lyrics | Visualizer | Related | Wiki | Metallum`) that automatically appear whenever the playing artist has an entry:
+  - **`Wiki`**: Displays the artist's Wikipedia thumbnail, short description, bio summary, and an **Open on Wikipedia** button.
+  - **`Metallum`**: Displays the band's **Encyclopaedia Metallum (Metal Archives)** profile—including band logo, photo, country, location, status, formed year, genre, lyrical themes, label, years active, and **Open on Metal Archives** button (full profile in Windows Desktop Mode via native bridge; Wikidata `P1952` link fallback in iCUE Widget Mode).
+- **Embedded Country Tag Priority**: Prefers embedded Navidrome `ARTISTCOUNTRY_CODE` / `ARTISTCOUNTRY` tags when available, falling back to TheAudioDB + FlagCDN.
+
 ## [v2.9.7] — 2026-12-27
 ### Fixed
 - **Artist Country Flag**: Switched country lookup from MusicBrainz (which returned `503` to browser User-Agents) to **TheAudioDB** (`www.theaudiodb.com`, `Access-Control-Allow-Origin: *`) + FlagCDN so artist country flags load reliably in both Windows Desktop Mode and Corsair iCUE.

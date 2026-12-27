@@ -74,12 +74,16 @@
     sleepEndsAt: 0,
     sleepFading: false,
     sleepPreFadeVol: null,
-    // Lyrics, Related & Visualizer
-    xlMode: "lyrics", // 'lyrics' | 'visualizer' | 'related'
+    // Lyrics, Related, Wiki, Metallum & Visualizer
+    xlMode: "lyrics", // 'lyrics' | 'visualizer' | 'related' | 'wiki' | 'metallum'
     lyricsCache: {}, // songId -> { synced: bool, source: string, lines: [{timeSec, text}] }
     lyricsSongId: null,
     relatedCache: {}, // songId -> Song[]
     relatedSongId: null,
+    wikiCache: {}, // normalized artist -> { title, desc, extract, thumb, url, wikidataId } | false
+    wikiArtistKey: null,
+    metallumCache: {}, // normalized artist -> { name, url, logo, photo, country, location, status, formed, genre, themes, label, years } | false
+    metallumArtistKey: null,
     activeLyricIdx: -1,
     lastLyricScrollAt: 0,
     audioCtx: null,
@@ -150,6 +154,10 @@
     xlLyricsView: $("xl-lyrics-view"),
     xlVizView: $("xl-viz-view"),
     xlRelatedView: $("xl-related-view"),
+    xlWikiView: $("xl-wiki-view"),
+    xlMetallumView: $("xl-metallum-view"),
+    btnTabWiki: $("btn-tab-wiki"),
+    btnTabMetallum: $("btn-tab-metallum"),
     vizXlCanvas: $("viz-xl-canvas"),
     lyricsSourceBadge: $("lyrics-source-badge"),
     sleepModal: $("sleep-modal"),
@@ -1617,9 +1625,276 @@
     } else if (state.xlMode === "related") {
       var rels = state.relatedSongId ? state.relatedCache[state.relatedSongId] : null;
       els.lyricsSourceBadge.textContent = rels ? (rels.length + " Similar") : (state.relatedSongId ? "Loading..." : "Idle");
+    } else if (state.xlMode === "wiki") {
+      els.lyricsSourceBadge.textContent = "Wikipedia";
+    } else if (state.xlMode === "metallum") {
+      els.lyricsSourceBadge.textContent = "Metal Archives";
     } else {
       var data = state.lyricsSongId ? state.lyricsCache[state.lyricsSongId] : null;
       els.lyricsSourceBadge.textContent = data ? data.source : (state.lyricsSongId ? "Loading..." : "Idle");
+    }
+  }
+
+  function setXlMode(mode) {
+    state.xlMode = mode || "lyrics";
+    xlModeBtns.forEach(function (x) { x.classList.toggle("active", (x.dataset.xlMode || "lyrics") === state.xlMode); });
+    if (els.xlLyricsView) els.xlLyricsView.hidden = state.xlMode !== "lyrics";
+    if (els.xlVizView) els.xlVizView.hidden = state.xlMode !== "visualizer";
+    if (els.xlRelatedView) els.xlRelatedView.hidden = state.xlMode !== "related";
+    if (els.xlWikiView) els.xlWikiView.hidden = state.xlMode !== "wiki";
+    if (els.xlMetallumView) els.xlMetallumView.hidden = state.xlMode !== "metallum";
+    updateXlHeaderBadge();
+  }
+
+  function openExternalUrl(url) {
+    if (!url) return;
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage("open-url:" + url);
+    } else {
+      try { window.open(url, "_blank", "noopener"); } catch (e) {}
+    }
+  }
+
+  function loadWikiForArtist(artistName) {
+    var clean = String(artistName || "").trim();
+    var key = normalizeArtist(clean);
+    state.wikiArtistKey = key;
+    if (!key) {
+      if (els.btnTabWiki) els.btnTabWiki.hidden = true;
+      if (state.xlMode === "wiki") setXlMode("lyrics");
+      return;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(state.wikiCache, key)) {
+      applyWikiResult(key, state.wikiCache[key]);
+      return;
+    }
+
+    if (els.btnTabWiki) els.btnTabWiki.hidden = true;
+    if (state.xlMode === "wiki") setXlMode("lyrics");
+
+    function fetchSummaryByTitle(title) {
+      return fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/ /g, "_")))
+        .then(function (r) { return r.ok ? r.json() : null; });
+    }
+
+    function looksLikeMusicArticle(sum) {
+      if (!sum || sum.type === "disambiguation" || !sum.extract) return false;
+      var txt = ((sum.description || "") + " " + (sum.extract || "")).toLowerCase();
+      return /(band|musician|singer|songwriter|rapper|composer|dj|duo|trio|quartet|group|album|rock|metal|pop|jazz|folk|punk|electronic|hip hop|indie|orchestra|record)/.test(txt);
+    }
+
+    fetchSummaryByTitle(clean)
+      .then(function (sum) {
+        if (looksLikeMusicArticle(sum)) return sum;
+        // Fallback: search Wikipedia specifically for the band/musician
+        var q = encodeURIComponent('"' + clean + '" band OR musician OR singer');
+        return fetch("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + q + "&srlimit=3&format=json&origin=*")
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (sr) {
+            var hits = (sr && sr.query && sr.query.search) || [];
+            for (var i = 0; i < hits.length; i++) {
+              if (hits[i] && hits[i].title) return fetchSummaryByTitle(hits[i].title);
+            }
+            return null;
+          });
+      })
+      .then(function (sum) {
+        if (!sum || !sum.extract || sum.type === "disambiguation") {
+          state.wikiCache[key] = false;
+          applyWikiResult(key, false);
+          return;
+        }
+        var entry = {
+          title: sum.title || clean,
+          desc: sum.description || "",
+          extract: sum.extract || "",
+          thumb: (sum.thumbnail && sum.thumbnail.source) || "",
+          url: (sum.content_urls && sum.content_urls.desktop && sum.content_urls.desktop.page) || ("https://en.wikipedia.org/wiki/" + encodeURIComponent((sum.title || clean).replace(/ /g, "_"))),
+          wikidataId: sum.wikibase_item || ""
+        };
+        state.wikiCache[key] = entry;
+        applyWikiResult(key, entry);
+
+        // In iCUE Widget Mode (no C# Desktop bridge), check Wikidata P1952 for Encyclopaedia Metallum ID!
+        if (!(window.chrome && window.chrome.webview) && entry.wikidataId && !Object.prototype.hasOwnProperty.call(state.metallumCache, key)) {
+          fetch("https://www.wikidata.org/wiki/Special:EntityData/" + encodeURIComponent(entry.wikidataId) + ".json")
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (wd) {
+              var ent = wd && wd.entities && wd.entities[entry.wikidataId];
+              var p1952 = ent && ent.claims && ent.claims.P1952 && ent.claims.P1952[0] && ent.claims.P1952[0].mainsnak && ent.claims.P1952[0].mainsnak.datavalue && ent.claims.P1952[0].mainsnak.datavalue.value;
+              if (p1952) {
+                var mEntry = {
+                  name: clean,
+                  url: "https://www.metal-archives.com/bands/_/" + encodeURIComponent(String(p1952)),
+                  photo: entry.thumb || "",
+                  genre: entry.desc || "Metal",
+                  country: (state.countryCache[key] && state.countryCache[key].name) || ""
+                };
+                state.metallumCache[key] = mEntry;
+                applyMetallumResult(key, mEntry);
+              }
+            })
+            .catch(function () {});
+        }
+      })
+      .catch(function () {
+        state.wikiCache[key] = false;
+        applyWikiResult(key, false);
+      });
+  }
+
+  function applyWikiResult(key, entry) {
+    if (state.wikiArtistKey !== key) return;
+    if (!entry) {
+      if (els.btnTabWiki) els.btnTabWiki.hidden = true;
+      if (state.xlMode === "wiki") setXlMode("lyrics");
+      return;
+    }
+    if (els.btnTabWiki) els.btnTabWiki.hidden = false;
+    renderWikiView(entry);
+  }
+
+  function renderWikiView(entry) {
+    if (!els.xlWikiView) return;
+    els.xlWikiView.innerHTML = "";
+    if (!entry) return;
+
+    var hero = document.createElement("div");
+    hero.className = "info-hero";
+    if (entry.thumb) {
+      var img = document.createElement("img");
+      img.className = "info-thumb";
+      img.src = entry.thumb;
+      img.alt = entry.title;
+      hero.appendChild(img);
+    }
+    var meta = document.createElement("div");
+    meta.innerHTML =
+      '<div class="info-title">' + escapeHtml(entry.title) + '</div>' +
+      (entry.desc ? '<div class="info-desc">' + escapeHtml(entry.desc) + '</div>' : '');
+    hero.appendChild(meta);
+    els.xlWikiView.appendChild(hero);
+
+    var bio = document.createElement("div");
+    bio.className = "info-bio";
+    bio.textContent = entry.extract;
+    els.xlWikiView.appendChild(bio);
+
+    if (entry.url) {
+      var linkBtn = document.createElement("button");
+      linkBtn.type = "button";
+      linkBtn.className = "info-link-btn";
+      linkBtn.textContent = "Open on Wikipedia";
+      linkBtn.addEventListener("click", function () { openExternalUrl(entry.url); });
+      els.xlWikiView.appendChild(linkBtn);
+    }
+  }
+
+  function loadMetallumForArtist(artistName) {
+    var clean = String(artistName || "").trim();
+    var key = normalizeArtist(clean);
+    state.metallumArtistKey = key;
+    if (!key) {
+      if (els.btnTabMetallum) els.btnTabMetallum.hidden = true;
+      if (state.xlMode === "metallum") setXlMode("lyrics");
+      return;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(state.metallumCache, key)) {
+      applyMetallumResult(key, state.metallumCache[key]);
+      return;
+    }
+
+    if (els.btnTabMetallum) els.btnTabMetallum.hidden = true;
+    if (state.xlMode === "metallum") setXlMode("lyrics");
+
+    // In Windows Desktop Mode, delegate to C# host (bypasses Metal Archives CORS and parses full band profile!)
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage("metallum:" + clean);
+    }
+  }
+
+  window.__ndEdgeOnMetallum = function (data) {
+    if (!data || !data.artist) return;
+    var key = normalizeArtist(data.artist);
+    var entry = data.found ? data : false;
+    state.metallumCache[key] = entry;
+    applyMetallumResult(key, entry);
+  };
+
+  function applyMetallumResult(key, entry) {
+    if (state.metallumArtistKey !== key) return;
+    if (!entry) {
+      if (els.btnTabMetallum) els.btnTabMetallum.hidden = true;
+      if (state.xlMode === "metallum") setXlMode("lyrics");
+      return;
+    }
+    if (els.btnTabMetallum) els.btnTabMetallum.hidden = false;
+    renderMetallumView(entry);
+  }
+
+  function renderMetallumView(entry) {
+    if (!els.xlMetallumView) return;
+    els.xlMetallumView.innerHTML = "";
+    if (!entry) return;
+
+    if (entry.logo) {
+      var lw = document.createElement("div");
+      lw.className = "metallum-logo-wrap";
+      var lImg = document.createElement("img");
+      lImg.className = "metallum-logo";
+      lImg.src = entry.logo;
+      lImg.alt = entry.name || "";
+      lw.appendChild(lImg);
+      els.xlMetallumView.appendChild(lw);
+    }
+
+    var hero = document.createElement("div");
+    hero.className = "info-hero";
+    if (entry.photo) {
+      var pImg = document.createElement("img");
+      pImg.className = "info-thumb";
+      pImg.src = entry.photo;
+      pImg.alt = entry.name || "";
+      hero.appendChild(pImg);
+    }
+    var meta = document.createElement("div");
+    meta.innerHTML =
+      '<div class="info-title">' + escapeHtml(entry.name || "") + '</div>' +
+      (entry.genre ? '<div class="info-desc">' + escapeHtml(entry.genre) + '</div>' : '');
+    hero.appendChild(meta);
+    els.xlMetallumView.appendChild(hero);
+
+    var facts = [
+      { k: "Country", v: entry.country },
+      { k: "Location", v: entry.location },
+      { k: "Status", v: entry.status },
+      { k: "Formed", v: entry.formed },
+      { k: "Label", v: entry.label },
+      { k: "Years Active", v: entry.years },
+      { k: "Themes", v: entry.themes, wide: true }
+    ].filter(function (f) { return f.v && String(f.v).trim() !== ""; });
+
+    if (facts.length > 0) {
+      var grid = document.createElement("div");
+      grid.className = "info-facts";
+      facts.forEach(function (f) {
+        var box = document.createElement("div");
+        box.className = "info-fact" + (f.wide ? " wide" : "");
+        box.innerHTML = '<div class="info-fact-k">' + escapeHtml(f.k) + '</div><div class="info-fact-v">' + escapeHtml(f.v) + '</div>';
+        grid.appendChild(box);
+      });
+      els.xlMetallumView.appendChild(grid);
+    }
+
+    if (entry.url) {
+      var linkBtn = document.createElement("button");
+      linkBtn.type = "button";
+      linkBtn.className = "info-link-btn";
+      linkBtn.textContent = "Open on Metal Archives";
+      linkBtn.addEventListener("click", function () { openExternalUrl(entry.url); });
+      els.xlMetallumView.appendChild(linkBtn);
     }
   }
 
@@ -1856,6 +2131,8 @@
 
     renderGenreChips(song);
     loadArtistCountry(song);
+    loadWikiForArtist(song.artist);
+    loadMetallumForArtist(song.artist);
 
     if (song.suffix || song.bitRate) {
       var parts = [];
@@ -3463,12 +3740,7 @@
 
     xlModeBtns.forEach(function (b) {
       b.addEventListener("click", function () {
-        state.xlMode = b.dataset.xlMode || "lyrics";
-        xlModeBtns.forEach(function (x) { x.classList.toggle("active", x === b); });
-        els.xlLyricsView.hidden = state.xlMode !== "lyrics";
-        els.xlVizView.hidden = state.xlMode !== "visualizer";
-        els.xlRelatedView.hidden = state.xlMode !== "related";
-        updateXlHeaderBadge();
+        setXlMode(b.dataset.xlMode || "lyrics");
       });
     });
 
