@@ -2,6 +2,11 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.9.4] — 2026-12-27
+### Added
+- **On-Screen Window Controls (`—` `□` `×`)**: Added touch-friendly Minimize, Fullscreen/Windowed toggle, and Close buttons to the top bar when running in Windows Desktop Mode (automatically hidden in Corsair iCUE Widget Mode).
+- **Windows Installer (`NavidromeEdge-Setup_v2.9.4.exe`)**: Added a proper Inno Setup installer (`desktop/installer.iss`) that installs to `%LocalAppData%\Programs\Navidrome Edge` without admin prompts, adds Start Menu & Installed Apps entries with clean Uninstall, and offers optional Desktop shortcut and Start with Windows checkboxes.
+
 ## [v2.9.3] — 2026-12-27
 ### Added
 - **Normal Windows App Experience (`NavidromeEdge_v2.9.3.exe`)**:

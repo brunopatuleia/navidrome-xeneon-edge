@@ -3327,6 +3327,18 @@
       });
     }
 
+    // Desktop WebView2 window controls (hidden in iCUE Widget Mode)
+    var winCtrls = $("win-ctrls");
+    if (winCtrls && window.chrome && window.chrome.webview) {
+      winCtrls.hidden = false;
+      var bMin = $("btn-win-min");
+      var bFs = $("btn-win-fs");
+      var bClose = $("btn-win-close");
+      if (bMin) bMin.addEventListener("click", function () { window.chrome.webview.postMessage("minimize"); });
+      if (bFs) bFs.addEventListener("click", function () { window.chrome.webview.postMessage("toggle-fullscreen"); });
+      if (bClose) bClose.addEventListener("click", function () { window.chrome.webview.postMessage("close"); });
+    }
+
     // Sleep modal
     els.btnSleep.addEventListener("click", function () {
       els.chkSleepFade.checked = Boolean(config.fadeOnSleep);

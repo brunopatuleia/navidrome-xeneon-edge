@@ -205,6 +205,14 @@ namespace NavidromeEdgeDesktop
                     CoreWebView2HostResourceAccessKind.Allow
                 );
 
+                _webView.CoreWebView2.WebMessageReceived += (_, e) =>
+                {
+                    var cmd = e.TryGetWebMessageAsString();
+                    if (cmd == "minimize") WindowState = FormWindowState.Minimized;
+                    else if (cmd == "toggle-fullscreen") ToggleFullscreenMode();
+                    else if (cmd == "close") Close();
+                };
+
                 _webView.CoreWebView2.Navigate("http://navidrome.edge/index.html");
             }
             catch (Exception ex)
