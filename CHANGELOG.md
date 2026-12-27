@@ -2,6 +2,12 @@
 
 All notable changes to **Navidrome Edge** are documented here.
 
+## [v2.11.1] — 2026-12-27
+### Added
+- **Random Albums in Library**: Added a **`Random`** chip to the **Library** tab (`getAlbumList2.view?type=random&size=36`)—tap **Random** again anytime to roll a fresh set of 36 random albums.
+### Fixed
+- **Artist Country Flag**: Deduplicated TheAudioDB lookup into a single request (preventing concurrent 429 rate-limit misses) so artist country flags load reliably right before the artist name.
+
 ## [v2.11.0] — 2026-12-27
 ### Changed
 - **Unified Artist `Links` Tab**: Consolidated artist links into a single clean **`Links`** tab (`Lyrics | Visualizer | Related | Links`) displaying crisp clickable cards for **Wikipedia**, **Encyclopaedia Metallum (Metal Archives)**, **Official Band Website**, **Bandcamp**, **Last.fm**, and **MusicBrainz** whenever entries exist for the playing artist (with band logo, photo, and short bio).

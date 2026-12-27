@@ -51,10 +51,11 @@
     // Library tabs
     activeTab: "queue", // 'queue' | 'playlists' | 'library' | 'search' | 'lyrics'
     playlists: [],
-    librarySection: "mixes", // 'mixes' | 'newest' | 'recent' | 'frequent' | 'favorites'
+    librarySection: "mixes", // 'mixes' | 'newest' | 'recent' | 'frequent' | 'random' | 'favorites'
     libNewest: [],
     libRecent: [],
     libFrequent: [],
+    libRandom: [],
     libStarredAlbums: [],
     libStarredSongs: [],
     libLoaded: {},
@@ -1738,12 +1739,20 @@
         .catch(function () {});
     }
 
-    // 2. TheAudioDB (Official Website + Band photo + Country)
+    // 2. TheAudioDB (Official Website + Band photo + Artist Country Flag, single deduplicated call)
     fetch("https://www.theaudiodb.com/api/v1/json/123/search.php?s=" + encodeURIComponent(clean))
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
-        var a = data && data.artists && data.artists[0];
+        if (!data) return;
+        var a = data.artists && data.artists[0];
         if (!a) return;
+        var cc = String(a.strCountryCode || "").trim().toUpperCase();
+        if (cc.length === 2) {
+          var cEntry = { code: cc, name: String(a.strCountry || cc).trim() };
+          state.countryCache[key] = cEntry;
+          saveCountryCache();
+          if (state.countryArtistKey === key) renderCountryChip(cEntry);
+        }
         if (a.strWebsite) {
           var wUrl = normalizeHttpUrl(a.strWebsite);
           if (/bandcamp\.com/i.test(wUrl)) {
@@ -2582,7 +2591,7 @@
 
   function loadCountryCache() {
     try {
-      var raw = localStorage.getItem("navidrome_edge_country_v2");
+      var raw = localStorage.getItem("navidrome_edge_country_v3");
       if (raw) state.countryCache = JSON.parse(raw) || {};
     } catch (e) {}
   }
@@ -2591,7 +2600,7 @@
     try {
       var keys = Object.keys(state.countryCache);
       if (keys.length > 300) delete state.countryCache[keys[0]];
-      localStorage.setItem("navidrome_edge_country_v2", JSON.stringify(state.countryCache));
+      localStorage.setItem("navidrome_edge_country_v3", JSON.stringify(state.countryCache));
     } catch (e) {}
   }
 
@@ -2654,30 +2663,8 @@
       return;
     }
 
-    // 3. Fallback to TheAudioDB (works for all users even without embedded country tags)
+    // 3. Populated automatically by the single deduplicated TheAudioDB call in loadArtistLinks()
     els.artistFlag.hidden = true;
-    var url = "https://www.theaudiodb.com/api/v1/json/123/search.php?s=" + encodeURIComponent(clean);
-    fetch(url)
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) {
-        var list = (data && data.artists) || [];
-        var match = null;
-        for (var i = 0; i < list.length; i++) {
-          var a = list[i];
-          var cc = String(a.strCountryCode || "").trim().toUpperCase();
-          if (cc.length === 2) {
-            match = {
-              code: cc,
-              name: String(a.strCountry || cc).trim()
-            };
-            break;
-          }
-        }
-        state.countryCache[key] = match || false;
-        saveCountryCache();
-        if (state.countryArtistKey === key) renderCountryChip(match);
-      })
-      .catch(function () {});
   }
 
   function openGenreView(genreName) {
@@ -3201,6 +3188,14 @@
           if (state.activeTab === "library" && state.librarySection === "frequent") renderRightView();
         })
         .catch(function () { state.libLoaded.frequent = false; });
+    } else if (sec === "random") {
+      subsonicCall("getAlbumList2.view", { type: "random", size: 36 })
+        .then(function (sr) {
+          state.libRandom = (sr.albumList2 && sr.albumList2.album) || [];
+          state.libLoaded.random = true;
+          if (state.activeTab === "library" && state.librarySection === "random") renderRightView();
+        })
+        .catch(function () { state.libLoaded.random = false; });
     } else if (sec === "favorites" || sec === "mixes") {
       Promise.all([
         subsonicCall("getStarred2.view", {}).catch(function () { return {}; }),
@@ -3370,6 +3365,8 @@
       renderAlbumGrid(state.libRecent, "No Recently Played Albums");
     } else if (sec === "frequent") {
       renderAlbumGrid(state.libFrequent, "No Most Played Albums");
+    } else if (sec === "random") {
+      renderAlbumGrid(state.libRandom, "No Random Albums");
     } else if (sec === "favorites") {
       renderFavoritesView();
     }
@@ -3760,7 +3757,12 @@
     // XL 3rd-panel Lyrics / Visualizer / Related toggle
     libChipBtns.forEach(function (b) {
       b.addEventListener("click", function () {
-        state.librarySection = b.dataset.lib || "mixes";
+        var nextSec = b.dataset.lib || "mixes";
+        // Tapping Random again re-rolls a fresh set of random albums!
+        if (nextSec === "random" && state.librarySection === "random") {
+          state.libLoaded.random = false;
+        }
+        state.librarySection = nextSec;
         state.drillAlbum = null;
         libChipBtns.forEach(function (x) { x.classList.toggle("active", x === b); });
         ensureLibrarySection(state.librarySection);
